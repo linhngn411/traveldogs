@@ -1,0 +1,715 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { toast } from "sonner";
+import {
+  ChevronLeft,
+  Copy,
+  KeyRound,
+  Loader2,
+  Lock,
+  ShieldCheck,
+  Trash2,
+  Unlock,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import type { TripRole } from "@/types/database";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { TripIcon } from "@/components/ui/app-icons";
+import { cn } from "@/lib/utils";
+
+export interface AdminUserRow {
+  id: string;
+  username: string;
+  display_name: string;
+  system_role: "admin" | "user";
+  is_active: boolean;
+  created_at: string;
+  projects: Array<{
+    trip_id: string;
+    role: TripRole;
+    trip_name: string;
+    trip_emoji: string;
+  }>;
+}
+
+export interface AdminTripSummary {
+  id: string;
+  name: string;
+  emoji: string;
+  start_date: string | null;
+  end_date: string | null;
+}
+
+export function AdminUsersClient({
+  initialUsers,
+  initialTrips,
+}: {
+  initialUsers: AdminUserRow[];
+  initialTrips: AdminTripSummary[];
+}) {
+  const [users, setUsers] = useState<AdminUserRow[]>(initialUsers);
+  const [trips, setTrips] = useState<AdminTripSummary[]>(initialTrips);
+
+  // Create user state
+  const [openCreate, setOpenCreate] = useState(false);
+  const [newUsername, setNewUsername] = useState("");
+  const [newDisplayName, setNewDisplayName] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newAssignments, setNewAssignments] = useState<Record<string, TripRole>>(
+    {}
+  );
+  const [creating, setCreating] = useState(false);
+
+  // Edit user & permissions state
+  const [editingUser, setEditingUser] = useState<AdminUserRow | null>(null);
+  const [editDisplayName, setEditDisplayName] = useState("");
+  const [editPassword, setEditPassword] = useState("");
+  const [editAssignments, setEditAssignments] = useState<
+    Record<string, TripRole>
+  >({});
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Credentials popup sau khi tạo tài khoản mới để Admin copy gửi bạn
+  const [createdCreds, setCreatedCreds] = useState<{
+    username: string;
+    password: string;
+    displayName: string;
+  } | null>(null);
+
+  async function refreshData() {
+    const res = await fetch("/api/admin/users", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    setUsers(data.users ?? []);
+    setTrips(data.trips ?? []);
+  }
+
+  function toggleAssignment(
+    map: Record<string, TripRole>,
+    setter: (v: Record<string, TripRole>) => void,
+    tripId: string
+  ) {
+    const next = { ...map };
+    if (next[tripId]) {
+      delete next[tripId];
+    } else {
+      next[tripId] = "editor";
+    }
+    setter(next);
+  }
+
+  function setAssignmentRole(
+    map: Record<string, TripRole>,
+    setter: (v: Record<string, TripRole>) => void,
+    tripId: string,
+    role: TripRole
+  ) {
+    setter({ ...map, [tripId]: role });
+  }
+
+  async function handleCreateUser(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      setCreating(true);
+      const projects = Object.entries(newAssignments).map(([trip_id, role]) => ({
+        trip_id,
+        role,
+      }));
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: newUsername.trim().toLowerCase(),
+          display_name: newDisplayName.trim(),
+          password: newPassword,
+          projects,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Không thể tạo tài khoản");
+        return;
+      }
+
+      setCreatedCreds({
+        username: newUsername.trim().toLowerCase(),
+        password: newPassword,
+        displayName: newDisplayName.trim(),
+      });
+      setOpenCreate(false);
+      setNewUsername("");
+      setNewDisplayName("");
+      setNewPassword("");
+      setNewAssignments({});
+      toast.success("Đã tạo tài khoản & cấp quyền Project!");
+      await refreshData();
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  function openEditSheet(u: AdminUserRow) {
+    setEditingUser(u);
+    setEditDisplayName(u.display_name);
+    setEditPassword("");
+    const map: Record<string, TripRole> = {};
+    for (const p of u.projects) {
+      map[p.trip_id] = p.role;
+    }
+    setEditAssignments(map);
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUser) return;
+    try {
+      setSavingEdit(true);
+      const payload: Record<string, unknown> = {
+        display_name: editDisplayName.trim(),
+      };
+      if (editPassword.trim().length > 0) {
+        payload.password = editPassword;
+      }
+      if (editingUser.system_role !== "admin") {
+        payload.projects = Object.entries(editAssignments).map(
+          ([trip_id, role]) => ({ trip_id, role })
+        );
+      }
+
+      const res = await fetch(`/api/admin/users/${editingUser.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Lưu thay đổi thất bại");
+        return;
+      }
+
+      toast.success("Đã cập nhật tài khoản & quyền Project!");
+      setEditingUser(null);
+      await refreshData();
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleToggleActive(u: AdminUserRow) {
+    const res = await fetch(`/api/admin/users/${u.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_active: !u.is_active }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Thao tác thất bại");
+      return;
+    }
+    toast.success(u.is_active ? "Đã khóa tài khoản" : "Đã mở khóa tài khoản");
+    await refreshData();
+  }
+
+  async function handleDeleteUser(u: AdminUserRow) {
+    if (
+      !window.confirm(
+        `Xóa tài khoản @${u.username} (${u.display_name})? Tài khoản sẽ mất quyền truy cập mọi Project.`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/admin/users/${u.id}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) {
+      toast.error(data.error ?? "Không thể xóa tài khoản");
+      return;
+    }
+    toast.success("Đã xóa tài khoản");
+    await refreshData();
+  }
+
+  async function copyCreds() {
+    if (!createdCreds) return;
+    const text = `Tài khoản TravelDogs của ${createdCreds.displayName}:\n- Tên đăng nhập: ${createdCreds.username}\n- Mật khẩu: ${createdCreds.password}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Đã sao chép thông tin đăng nhập!");
+    } catch {
+      toast.error("Không thể sao chép tự động");
+    }
+  }
+
+  const normalUsersCount = users.filter((u) => u.system_role !== "admin").length;
+
+  return (
+    <div className="min-h-[100dvh] w-full bg-transparent pb-24 lg:pb-12">
+      <header className="sticky top-0 z-30 border-b-[3px] border-[#162920] bg-[#233d32] text-[#f6f1e3] pt-safe">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link
+              href="/"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] hover:bg-[#2c4d3f] transition"
+              aria-label="Về trang chủ"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </Link>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="h-4.5 w-4.5 text-[#f2c068] shrink-0" />
+                <h1 className="truncate font-pixel text-2xl leading-none text-[#f6f1e3] lg:text-3xl">
+                  Quản trị Tài khoản &amp; Phân quyền
+                </h1>
+              </div>
+              <p className="truncate text-[11px] text-[#b7cfc2] mt-0.5">
+                Mỗi tài khoản chỉ truy cập đúng Project du lịch được cấp phép
+              </p>
+            </div>
+          </div>
+
+          <Button size="sm" variant="campfire" onClick={() => setOpenCreate(true)}>
+            <UserPlus className="h-4 w-4" />
+            <span className="hidden sm:inline">Tạo tài khoản</span>
+          </Button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 pt-5 space-y-5 sm:px-6 lg:px-8">
+        {/* Thống kê nhanh */}
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-xl border-2 border-[#241d18] bg-[#fffdf7] p-3.5 shadow-[3px_3px_0_#241d18]">
+            <p className="text-[11px] font-bold text-bamboo-600">Tài khoản bạn bè</p>
+            <p className="text-2xl font-extrabold text-bamboo-950 mt-0.5 tabular-nums">
+              {normalUsersCount}
+            </p>
+          </div>
+          <div className="rounded-xl border-2 border-[#241d18] bg-[#fffdf7] p-3.5 shadow-[3px_3px_0_#241d18]">
+            <p className="text-[11px] font-bold text-bamboo-600">Đang hoạt động</p>
+            <p className="text-2xl font-extrabold text-[#2e5b45] mt-0.5 tabular-nums">
+              {users.filter((u) => u.is_active).length}
+            </p>
+          </div>
+          <div className="rounded-xl border-2 border-[#241d18] bg-[#fffdf7] p-3.5 shadow-[3px_3px_0_#241d18]">
+            <p className="text-[11px] font-bold text-bamboo-600">Project du lịch</p>
+            <p className="text-2xl font-extrabold text-bamboo-950 mt-0.5 tabular-nums">
+              {trips.length}
+            </p>
+          </div>
+        </div>
+
+        {/* Danh sách tài khoản & Project được cấp */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-extrabold text-bamboo-950">
+              <Users className="h-4 w-4 text-bamboo-700" />
+              Danh sách tài khoản ({users.length})
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {users.map((u) => {
+              const isAdmin = u.system_role === "admin";
+              return (
+                <div
+                  key={u.id}
+                  className={cn(
+                    "rounded-2xl border bg-white p-4 shadow-[var(--shadow-soft)] space-y-3",
+                    u.is_active
+                      ? "border-bamboo-200/80"
+                      : "border-[#f1d4d1] bg-[#fdf1f0]/50 opacity-85"
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={cn(
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold",
+                          isAdmin
+                            ? "bg-bamboo-800 text-white"
+                            : "bg-brand-soft text-bamboo-800"
+                        )}
+                      >
+                        {u.display_name.slice(0, 1).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate text-sm font-bold text-bamboo-950">
+                            {u.display_name}
+                          </p>
+                          {isAdmin ? (
+                            <Badge className="bg-sand-soft text-[#3a5544] border-[#d3e2d7]">
+                              Admin
+                            </Badge>
+                          ) : !u.is_active ? (
+                            <Badge className="bg-[#fdf1f0] text-[#b44c43] border-[#f1d4d1]">
+                              Đã khóa
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <p className="text-xs font-mono text-bamboo-600">
+                          @{u.username}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => openEditSheet(u)}
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        {isAdmin ? "Sửa" : "Phân quyền"}
+                      </Button>
+                      {!isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleActive(u)}
+                            title={u.is_active ? "Khóa tài khoản" : "Mở khóa"}
+                            className="flex h-9 w-9 items-center justify-center rounded-xl text-bamboo-700 hover:bg-bamboo-100 cursor-pointer"
+                          >
+                            {u.is_active ? (
+                              <Lock className="h-4 w-4" />
+                            ) : (
+                              <Unlock className="h-4 w-4 text-emerald-700" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u)}
+                            title="Xóa tài khoản"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl text-red-600 hover:bg-red-50 cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quyền truy cập Project */}
+                  <div className="border-t border-bamboo-100 pt-2.5">
+                    {isAdmin ? (
+                      <p className="text-xs text-bamboo-700">
+                        Toàn quyền quản trị tất cả <strong>{trips.length}</strong>{" "}
+                        Project du lịch và tạo/phân quyền tài khoản.
+                      </p>
+                    ) : u.projects.length === 0 ? (
+                      <p className="text-xs italic text-amber-800">
+                        Chưa được cấp quyền truy cập Project nào (tài khoản này
+                        sẽ thấy danh sách trống).
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {u.projects.map((p) => (
+                          <Badge
+                            key={p.trip_id}
+                            className="bg-bamboo-100 text-bamboo-600 border-bamboo-200"
+                          >
+                            <TripIcon icon={p.trip_emoji} className="h-3 w-3 shrink-0 text-bamboo-600" />
+                            <span>{p.trip_name}</span>
+                            <span className="text-bamboo-600">
+                              ·{" "}
+                              {p.role === "owner"
+                                ? "Chủ"
+                                : p.role === "editor"
+                                  ? "Cộng tác"
+                                  : "Chỉ xem"}
+                            </span>
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+
+      {/* Bottom Sheet / Modal tạo tài khoản mới */}
+      <BottomSheet
+        open={openCreate}
+        onOpenChange={setOpenCreate}
+        title="Tạo tài khoản & Cấp quyền Project"
+        description="Không cần email/Google — chỉ cần tên đăng nhập & mật khẩu."
+      >
+        <form onSubmit={handleCreateUser} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-semibold text-bamboo-600">
+                Tên đăng nhập *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="VD: minh.nguyen"
+                value={newUsername}
+                onChange={(e) => setNewUsername(e.target.value)}
+                className="mt-1 w-full rounded-2xl border border-bamboo-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-bamboo-600"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-bamboo-600">
+                Tên hiển thị *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="VD: Minh Nguyễn"
+                value={newDisplayName}
+                onChange={(e) => setNewDisplayName(e.target.value)}
+                className="mt-1 w-full rounded-2xl border border-bamboo-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-bamboo-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-bamboo-600">
+              Mật khẩu ban đầu (tối thiểu 6 ký tự) *
+            </label>
+            <input
+              type="text"
+              required
+              minLength={6}
+              placeholder="VD: dalat2026"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="mt-1 w-full rounded-2xl border border-bamboo-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-bamboo-600"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-xs font-semibold text-bamboo-600">
+              Cho phép truy cập các Project du lịch:
+            </label>
+            {trips.length === 0 ? (
+              <p className="text-xs text-bamboo-600">
+                Chưa có Project nào. Bạn có thể cấp quyền sau khi tạo Project.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {trips.map((t) => {
+                  const assignedRole = newAssignments[t.id];
+                  const checked = Boolean(assignedRole);
+                  return (
+                    <div
+                      key={t.id}
+                      className={cn(
+                        "flex items-center justify-between gap-2 rounded-2xl border p-3 transition",
+                        checked
+                          ? "border-bamboo-500 bg-bamboo-100/70"
+                          : "border-bamboo-200 bg-white"
+                      )}
+                    >
+                      <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            toggleAssignment(
+                              newAssignments,
+                              setNewAssignments,
+                              t.id
+                            )
+                          }
+                          className="h-5 w-5 accent-bamboo-800"
+                        />
+                        <span className="flex items-center gap-1.5 truncate text-sm font-bold text-bamboo-950">
+                          <TripIcon icon={t.emoji} className="h-4 w-4 shrink-0 text-bamboo-600" />
+                          <span className="truncate">{t.name}</span>
+                        </span>
+                      </label>
+
+                      {checked && (
+                        <select
+                          value={assignedRole}
+                          onChange={(e) =>
+                            setAssignmentRole(
+                              newAssignments,
+                              setNewAssignments,
+                              t.id,
+                              e.target.value as TripRole
+                            )
+                          }
+                          className="rounded-xl border border-bamboo-300 bg-white px-2.5 py-1.5 text-xs font-bold"
+                        >
+                          <option value="editor">Cộng tác</option>
+                          <option value="viewer">Chỉ xem</option>
+                          <option value="owner">Chủ Project</option>
+                        </select>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <Button type="submit" size="lg" className="w-full" disabled={creating}>
+            {creating ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              "Tạo tài khoản"
+            )}
+          </Button>
+        </form>
+      </BottomSheet>
+
+      {/* Bottom Sheet / Modal sửa tài khoản & phân quyền Project */}
+      <BottomSheet
+        open={Boolean(editingUser)}
+        onOpenChange={(open) => !open && setEditingUser(null)}
+        title={
+          editingUser
+            ? `Phân quyền: ${editingUser.display_name} (@${editingUser.username})`
+            : undefined
+        }
+      >
+        {editingUser && (
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-bamboo-600">
+                Tên hiển thị
+              </label>
+              <input
+                type="text"
+                required
+                value={editDisplayName}
+                onChange={(e) => setEditDisplayName(e.target.value)}
+                className="mt-1 w-full rounded-2xl border border-bamboo-200 bg-white px-3.5 py-2.5 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-bamboo-600">
+                Đặt lại mật khẩu mới (để trống nếu giữ nguyên)
+              </label>
+              <input
+                type="text"
+                minLength={6}
+                placeholder="Nhập mật khẩu mới nếu muốn reset..."
+                value={editPassword}
+                onChange={(e) => setEditPassword(e.target.value)}
+                className="mt-1 w-full rounded-2xl border border-bamboo-200 bg-white px-3.5 py-2.5 text-sm"
+              />
+            </div>
+
+            {editingUser.system_role !== "admin" && (
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-bamboo-600">
+                  Quyền truy cập theo từng Project du lịch:
+                </label>
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {trips.map((t) => {
+                    const assignedRole = editAssignments[t.id];
+                    const checked = Boolean(assignedRole);
+                    return (
+                      <div
+                        key={t.id}
+                        className={cn(
+                          "flex items-center justify-between gap-2 rounded-2xl border p-3 transition",
+                          checked
+                            ? "border-bamboo-500 bg-bamboo-100/70"
+                            : "border-bamboo-200 bg-white"
+                        )}
+                      >
+                        <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              toggleAssignment(
+                                editAssignments,
+                                setEditAssignments,
+                                t.id
+                              )
+                            }
+                            className="h-5 w-5 accent-bamboo-800"
+                          />
+                          <span className="flex items-center gap-1.5 truncate text-sm font-bold text-bamboo-950">
+                            <TripIcon icon={t.emoji} className="h-4 w-4 shrink-0 text-bamboo-600" />
+                            <span className="truncate">{t.name}</span>
+                          </span>
+                        </label>
+
+                        {checked && (
+                          <select
+                            value={assignedRole}
+                            onChange={(e) =>
+                              setAssignmentRole(
+                                editAssignments,
+                                setEditAssignments,
+                                t.id,
+                                e.target.value as TripRole
+                              )
+                            }
+                            className="rounded-xl border border-bamboo-300 bg-white px-2.5 py-1.5 text-xs font-bold"
+                          >
+                            <option value="editor">Cộng tác</option>
+                            <option value="viewer">Chỉ xem</option>
+                            <option value="owner">Chủ Project</option>
+                          </select>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <Button
+              type="submit"
+              size="lg"
+              className="w-full"
+              disabled={savingEdit}
+            >
+              {savingEdit ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                "Lưu phân quyền"
+              )}
+            </Button>
+          </form>
+        )}
+      </BottomSheet>
+
+      {/* Thông báo thông tin đăng nhập sau khi tạo để gửi bạn bè */}
+      <BottomSheet
+        open={Boolean(createdCreds)}
+        onOpenChange={(open) => !open && setCreatedCreds(null)}
+        title="Đã tạo tài khoản thành công!"
+        description="Gửi thông tin đăng nhập này cho bạn của bạn (họ có thể tự đổi mật khẩu sau)."
+      >
+        {createdCreds && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-bamboo-200 bg-white p-4 space-y-2 text-sm">
+              <p>
+                <span className="text-bamboo-600">Tên hiển thị:</span>{" "}
+                <strong>{createdCreds.displayName}</strong>
+              </p>
+              <p>
+                <span className="text-bamboo-600">Tên đăng nhập:</span>{" "}
+                <strong className="font-mono">{createdCreds.username}</strong>
+              </p>
+              <p>
+                <span className="text-bamboo-600">Mật khẩu:</span>{" "}
+                <strong className="font-mono">{createdCreds.password}</strong>
+              </p>
+            </div>
+            <Button size="lg" className="w-full" onClick={copyCreds}>
+              <Copy className="h-4 w-4" />
+              Sao chép gửi cho bạn
+            </Button>
+          </div>
+        )}
+      </BottomSheet>
+    </div>
+  );
+}

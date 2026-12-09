@@ -1,0 +1,511 @@
+@import "tailwindcss";
+@import "@fontsource/vt323/vietnamese-400.css";
+@import "@fontsource/vt323/latin-400.css";
+
+@theme inline {
+  /* Bảng màu Pixel Art — Buổi Cắm Trại Bên Hồ (Rừng Thông Đậm + Giấy Nhật Ký Kem + Gỗ Ấm + Lửa Trại + Mặt Hồ) */
+  --color-bamboo-950: #241d18; /* Espresso Charcoal Ink & Viền Pixel (16.3:1 trên thẻ, 14.2:1 trên nền) */
+  --color-bamboo-900: #52321d; /* Timber Hover (11.46:1) */
+  --color-bamboo-800: #6b442a; /* Warm Camp Timber Primary CTA (8.45:1) */
+  --color-bamboo-700: #52321d; /* Deep Timber */
+  --color-bamboo-600: #554b41; /* Secondary Ink (6.66:1) */
+  --color-bamboo-500: #6f6457; /* Subtle Ink */
+  --color-bamboo-400: #8d7e69; /* Muted Icon */
+  --color-bamboo-300: #b4a284; /* Hover Border */
+  --color-bamboo-200: #cfc2a8; /* Camp Journal Border */
+  --color-bamboo-100: #e7decb; /* Woven Linen / Sand Surface */
+  --color-bamboo-50: #f3ede0;  /* Warm Camp Parchment Canvas 60% */
+
+  /* Màu chủ đạo Cắm Trại Bên Hồ */
+  --color-pine: #233d32;          /* Rừng Thông Ven Hồ — Nền Nav Bar & Bottom Dock */
+  --color-pine-dark: #162920;     /* Viền & Hốc gỗ rừng thông đậm */
+  --color-pine-mist: #b7cfc2;     /* Chữ phụ trên nền Nav Bar thông đậm */
+  --color-lake: #2f5d73;          /* Xanh Mặt Hồ */
+  --color-lake-soft: #e5f0f4;     /* Xanh Hồ Nhạt */
+  --color-campfire: #b94e2a;      /* Đỏ Cam Lửa Trại */
+  --color-campfire-gold: #f2c068; /* Vàng Đèn Lồng / Active trên Nav Bar */
+  --color-eucalyptus: #2e5b45;    /* Rêu Thông — Live / Hoàn thành / Dương tiền */
+  --color-sage: #7ea383;          /* Lá Thông Sáng */
+  --color-bamboo-gold: #d9a760;   /* Gỗ Sồi Vàng */
+  --color-brand-soft: #f5ebe0;    /* Nền Gỗ Nhạt */
+  --color-sand-soft: #e7f1ea;     /* Nền Thông Nhạt */
+
+  /* Hard Pixel Shadows — sắc nét kiểu indie game, không bóng mờ loang lổ */
+  --shadow-soft: 2px 2px 0px #cfc2a8;
+  --shadow-pixel: 3px 3px 0px #241d18;
+  --shadow-float: 4px 4px 0px #162920;
+
+  --font-sans: "Inter", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "VT323", "Inter", monospace;
+  --font-pixel: "VT323", monospace;
+}
+
+:root {
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+html,
+body {
+  height: 100%;
+  background-color: #f3ede0;
+  color: #241d18;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Font tiêu đề Pixel (VT323 hỗ trợ đầy đủ dấu tiếng Việt) */
+.font-pixel {
+  font-family: "VT323", monospace;
+  letter-spacing: 0.02em;
+}
+
+/* Chống iOS Safari tự zoom khi focus input */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+:focus-visible {
+  outline: 2px solid #b94e2a;
+  outline-offset: 2px;
+}
+
+/* === Hiệu ứng Pixel Art chuyển động theo bước (steps) === */
+@keyframes pixel-flame-flicker {
+  0%, 100% { transform: translateY(0px); opacity: 1; }
+  50% { transform: translateY(-1px); opacity: 0.92; }
+}
+
+@keyframes pixel-ember-rise {
+  0% { transform: translateY(2px); opacity: 0.2; }
+  40% { transform: translateY(-1px); opacity: 1; }
+  100% { transform: translateY(-5px); opacity: 0; }
+}
+
+@keyframes pixel-twinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@keyframes pixel-ripple {
+  0%, 100% { transform: translateX(0px); }
+  50% { transform: translateX(2px); }
+}
+
+@keyframes pixel-boat-bob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(1px); }
+}
+
+@keyframes pixel-firefly {
+  0%, 100% { transform: translate(0px, 0px); opacity: 0.9; }
+  50% { transform: translate(2px, -2px); opacity: 0.3; }
+}
+
+.pixel-flame {
+  animation: pixel-flame-flicker 0.65s steps(2, end) infinite;
+}
+
+.pixel-ember {
+  animation: pixel-ember-rise 1.8s steps(4, end) infinite;
+}
+
+.pixel-twinkle {
+  animation: pixel-twinkle 2.4s steps(2, end) infinite;
+}
+
+.pixel-twinkle-delayed {
+  animation: pixel-twinkle 3.1s steps(2, end) 0.9s infinite;
+}
+
+.pixel-ripple {
+  animation: pixel-ripple 2.8s steps(2, end) infinite;
+}
+
+.pixel-ripple-delayed {
+  animation: pixel-ripple 3.4s steps(2, end) 1.2s infinite;
+}
+
+.pixel-boat {
+  animation: pixel-boat-bob 2.6s steps(2, end) infinite;
+}
+
+.pixel-firefly {
+  animation: pixel-firefly 2.9s steps(3, end) infinite;
+}
+
+/* Giữ sắc nét từng điểm ảnh cho toàn bộ asset PNG pixel art */
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Animation sprite sheet lửa trại thật (5 frame 320x64 & 4 frame 64x16 từ OpenGameArt) */
+@keyframes pixel-sprite-5f {
+  from {
+    background-position: 0% 0%;
+  }
+  to {
+    background-position: 100% 0%;
+  }
+}
+
+@keyframes pixel-sprite-4f {
+  from {
+    background-position: 0% 0%;
+  }
+  to {
+    background-position: 100% 0%;
+  }
+}
+
+.pixel-campfire-5f {
+  background-image: url("/assets/pixel/curated/campfire-sheet-5f.png");
+  background-size: 500% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.7s steps(4, end) infinite;
+}
+
+.pixel-campfire-4f {
+  background-image: url("/assets/pixel/curated/campfire-mini-4f.png");
+  background-size: 400% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-4f 0.65s steps(3, end) infinite;
+}
+
+/* Sprite strips động tinh tuyển (coin, butterfly, camper, dog, cat, chest, sparkle) */
+.pixel-coin-8f {
+  background-image: url("/assets/pixel/curated/anim/coin-gold-8f.png");
+  background-size: 800% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.85s steps(7, end) infinite;
+}
+
+.pixel-butterfly-3f {
+  background-image: url("/assets/pixel/curated/anim/butterfly-3f.png");
+  background-size: 300% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.45s steps(2, end) infinite alternate;
+}
+
+.pixel-butterfly-right-3f {
+  background-image: url("/assets/pixel/curated/anim/butterfly-right-3f.png");
+  background-size: 300% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.42s steps(2, end) infinite alternate;
+}
+
+.pixel-camper-idle-6f {
+  background-image: url("/assets/pixel/curated/anim/camper-idle-6f.png");
+  background-size: 600% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.95s steps(5, end) infinite;
+}
+
+.pixel-camper2-idle-6f {
+  background-image: url("/assets/pixel/curated/anim/camper2-idle-6f.png");
+  background-size: 600% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 1.05s steps(5, end) infinite;
+}
+
+.pixel-camper-walk-6f {
+  background-image: url("/assets/pixel/curated/anim/camper-walk-6f.png");
+  background-size: 600% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.72s steps(5, end) infinite;
+}
+
+.pixel-dog-walk-5f {
+  background-image: url("/assets/pixel/curated/anim/dog-walk-5f.png");
+  background-size: 500% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.75s steps(4, end) infinite;
+}
+
+.pixel-wolf-run-5f {
+  background-image: url("/assets/pixel/curated/anim/wolf-run-5f.png");
+  background-size: 500% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.6s steps(4, end) infinite;
+}
+
+.pixel-cat-run-5f {
+  background-image: url("/assets/pixel/curated/anim/cat-run-5f.png");
+  background-size: 500% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.65s steps(4, end) infinite;
+}
+
+.pixel-chicken-walk-4f {
+  background-image: url("/assets/pixel/curated/anim/chicken-walk-4f.png");
+  background-size: 400% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.75s steps(3, end) infinite;
+}
+
+.pixel-chest-6f {
+  background-image: url("/assets/pixel/curated/anim/chest-6f.png");
+  background-size: 600% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 2.4s steps(5, end) infinite alternate;
+}
+
+.pixel-sparkle-4f {
+  background-image: url("/assets/pixel/curated/anim/sparkle-4f.png");
+  background-size: 400% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  animation: pixel-sprite-5f 0.9s steps(3, end) infinite alternate;
+}
+
+/* Chuyển động môi trường mượt & sống động */
+@keyframes pixel-glide-across {
+  0% { transform: translateX(-10%) translateY(0px); opacity: 0; }
+  8% { opacity: 1; }
+  50% { transform: translateX(48vw) translateY(-6px); opacity: 1; }
+  92% { opacity: 1; }
+  100% { transform: translateX(105vw) translateY(2px); opacity: 0; }
+}
+
+@keyframes pixel-banner-bird {
+  0% { left: -8%; top: 14%; opacity: 0; }
+  10% { opacity: 0.95; }
+  45% { top: 9%; }
+  75% { top: 18%; opacity: 0.95; }
+  100% { left: 106%; top: 12%; opacity: 0; }
+}
+
+@keyframes pixel-butterfly-drift {
+  0%, 100% { transform: translate(0px, 0px); }
+  25% { transform: translate(18px, -10px); }
+  50% { transform: translate(36px, -2px); }
+  75% { transform: translate(16px, -14px); }
+}
+
+@keyframes pixel-patrol-left {
+  0% { right: -12%; opacity: 0; }
+  6% { opacity: 1; }
+  92% { opacity: 1; }
+  100% { right: 108%; opacity: 0; }
+}
+
+@keyframes pixel-firefly-ambient {
+  0%, 100% { transform: translate(0px, 0px); opacity: 0.25; }
+  35% { transform: translate(12px, -18px); opacity: 0.95; }
+  70% { transform: translate(-8px, -28px); opacity: 0.7; }
+}
+
+@keyframes pixel-snow-fall {
+  0% { transform: translateY(-10vh) translateX(0px); opacity: 0; }
+  12% { opacity: 0.85; }
+  88% { opacity: 0.85; }
+  100% { transform: translateY(105vh) translateX(24px); opacity: 0; }
+}
+
+@keyframes pixel-backdrop-breathe {
+  0%, 100% { transform: scale(1.04) translate3d(0px, 0px, 0px); }
+  50% { transform: scale(1.075) translate3d(-8px, -4px, 0px); }
+}
+
+.pixel-banner-bird {
+  animation: pixel-banner-bird 16s linear infinite;
+}
+
+.pixel-banner-bird-slow {
+  animation: pixel-banner-bird 24s linear 7s infinite;
+}
+
+.pixel-butterfly-drift {
+  animation: pixel-butterfly-drift 6.5s ease-in-out infinite;
+}
+
+.pixel-patrol-left {
+  animation: pixel-patrol-left 18s linear infinite;
+}
+
+.pixel-firefly-ambient {
+  animation: pixel-firefly-ambient 5.2s ease-in-out infinite;
+}
+
+.pixel-snow-fall {
+  animation: pixel-snow-fall 9s linear infinite;
+}
+
+.pixel-backdrop-breathe {
+  animation: pixel-backdrop-breathe 26s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-flame,
+  .pixel-ember,
+  .pixel-twinkle,
+  .pixel-twinkle-delayed,
+  .pixel-ripple,
+  .pixel-ripple-delayed,
+  .pixel-boat,
+  .pixel-firefly,
+  .pixel-campfire-5f,
+  .pixel-campfire-4f,
+  .pixel-coin-8f,
+  .pixel-butterfly-3f,
+  .pixel-butterfly-right-3f,
+  .pixel-camper-idle-6f,
+  .pixel-camper2-idle-6f,
+  .pixel-camper-walk-6f,
+  .pixel-dog-walk-5f,
+  .pixel-wolf-run-5f,
+  .pixel-cat-run-5f,
+  .pixel-chicken-walk-4f,
+  .pixel-chest-6f,
+  .pixel-sparkle-4f,
+  .pixel-banner-bird,
+  .pixel-banner-bird-slow,
+  .pixel-butterfly-drift,
+  .pixel-patrol-left,
+  .pixel-firefly-ambient,
+  .pixel-snow-fall,
+  .pixel-backdrop-breathe {
+    animation: none !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* === Toast phong cách Minecraft Advancement / Achievement === */
+@keyframes mc-advancement-slide-in {
+  0% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+  70% {
+    transform: translateX(-4px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes mc-advancement-icon-pop {
+  0% {
+    transform: scale(0.72);
+  }
+  65% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes mc-advancement-progress {
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0%;
+  }
+}
+
+.mc-sonner-toast:not(:has(.mc-achievement-toast)) {
+  display: flex;
+  width: 328px;
+  max-width: calc(100vw - 24px);
+  align-items: center;
+  gap: 12px;
+  background-color: #212623;
+  padding: 10px 12px;
+  color: #f6f1e3;
+  border: 2px solid #0b0e0c;
+  box-shadow:
+    inset 2px 2px 0 #4d5c54,
+    inset -2px -2px 0 #111613,
+    4px 4px 0 #0b0e0c;
+  animation: mc-advancement-slide-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mc-achievement-toast {
+  animation: mc-advancement-slide-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mc-achievement-icon {
+  animation: mc-advancement-icon-pop 0.42s steps(3, end) 0.1s both;
+}
+
+.mc-achievement-progress {
+  animation: mc-advancement-progress linear forwards;
+}
+
+.mc-sonner-toast[data-type="success"] [data-content]::before,
+.mc-sonner-toast[data-type="error"] [data-content]::before,
+.mc-sonner-toast[data-type="info"] [data-content]::before,
+.mc-sonner-toast[data-type="warning"] [data-content]::before {
+  font-family: "VT323", monospace;
+  font-size: 20px;
+  line-height: 0.95;
+  letter-spacing: 0.03em;
+  text-shadow: 2px 2px 0 #0b0e0c;
+  display: block;
+}
+
+.mc-sonner-toast[data-type="success"] [data-content]::before {
+  content: "Đã đạt thành tựu!";
+  color: #ffff55;
+}
+
+.mc-sonner-toast[data-type="error"] [data-content]::before {
+  content: "Có lỗi xảy ra!";
+  color: #ff7b6b;
+}
+
+.mc-sonner-toast[data-type="info"] [data-content]::before {
+  content: "Thông báo mới";
+  color: #7dd3fc;
+}
+
+.mc-sonner-toast[data-type="warning"] [data-content]::before {
+  content: "Chú ý!";
+  color: #f2c068;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-sonner-toast:not(:has(.mc-achievement-toast)),
+  .mc-achievement-toast,
+  .mc-achievement-icon,
+  .mc-achievement-progress {
+    animation: none !important;
+  }
+}
