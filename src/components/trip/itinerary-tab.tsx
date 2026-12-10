@@ -62,11 +62,13 @@ import type {
 import {
   CATEGORY_META,
   cn,
+  formatTime24,
   formatVnd,
 } from "@/lib/utils";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PixelSelect } from "@/components/ui/pixel-select";
+import { Time24Input } from "@/components/ui/time-24-input";
 import { Button } from "@/components/ui/button";
 import { CategoryIcon } from "@/components/ui/app-icons";
 import { VndInput } from "@/components/ui/vnd-input";
@@ -224,7 +226,7 @@ function ItineraryTimelineCard({
             isDone ? "text-bamboo-500" : "text-[#241d18]"
           )}
         >
-          {item.start_time || "--:--"}
+          {formatTime24(item.start_time)}
         </span>
 
         {hourlyWeather && hourlyDesc && (
@@ -1674,17 +1676,18 @@ export function ItineraryTab({
               </div>
               <div>
                 <label className="text-xs font-semibold text-bamboo-600">
-                  Giờ bắt đầu
+                  Giờ bắt đầu (24h)
                 </label>
-                <input
-                  type="time"
-                  disabled={!canEdit}
-                  value={editingItem.start_time ?? ""}
-                  onChange={(e) =>
-                    setEditingItem({ ...editingItem, start_time: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-2xl border border-bamboo-200 bg-white px-3 py-3 text-sm"
-                />
+                <div className="mt-1">
+                  <Time24Input
+                    disabled={!canEdit}
+                    value={editingItem.start_time ?? ""}
+                    onValueChange={(val) =>
+                      setEditingItem({ ...editingItem, start_time: val })
+                    }
+                    ariaLabel="Giờ bắt đầu (24h)"
+                  />
+                </div>
               </div>
             </div>
 

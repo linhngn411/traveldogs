@@ -41,6 +41,70 @@ export function formatDateRange(start: string | null, end: string | null): strin
   return fmt(start ?? end ?? "");
 }
 
+/**
+ * Chuẩn hóa chuỗi giờ về định dạng 24h "HH:mm" (00:00 – 23:59).
+ * Hỗ trợ cả "HH:mm", "H:m", "HHmm" và cả chuỗi AM/PM nếu lỡ dán từ nguồn ngoài.
+ */
+export function normalizeTime24(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const text = raw.trim();
+  if (!text) return "";
+
+  const amPmMatch = text.match(/^(\d{1,2}):(\d{1,2})\s*(am|pm|sa|ch)$/i);
+  if (amPmMatch) {
+    let h = Number.parseInt(amPmMatch[1], 10);
+    const m = Number.parseInt(amPmMatch[2], 10);
+    const period = amPmMatch[3].toLowerCase();
+    if (h < 1 || h > 12 || m < 0 || m > 59) return "";
+    const isPm = period === "pm" || period === "ch";
+    if (isPm && h < 12) h += 12;
+    if (!isPm && h === 12) h = 0;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  const colonMatch = text.match(/^(\d{1,2}):(\d{1,2})(?::\d{1,2})?$/);
+  if (colonMatch) {
+    const h = Number.parseInt(colonMatch[1], 10);
+    const m = Number.parseInt(colonMatch[2], 10);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return "";
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  const compactMatch = text.match(/^(\d{2})(\d{2})$/);
+  if (compactMatch) {
+    const h = Number.parseInt(compactMatch[1], 10);
+    const m = Number.parseInt(compactMatch[2], 10);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return "";
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  return "";
+}
+
+/**
+ * Hiển thị giờ theo định dạng 24h ("HH:mm"), không bao giờ dùng AM/PM.
+ */
+export function formatTime24(
+  raw: string | null | undefined,
+  fallback = "--:--"
+): string {
+  const normalized = normalizeTime24(raw);
+  return normalized || fallback;
+}
+
+/**
+ * Hiển thị giờ phút 24h + ngày/tháng ("HH:mm DD/MM"), không phụ thuộc locale AM/PM của trình duyệt.
+ */
+export function formatDateTime24(dateInput: Date | string | number): string {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  return `${hh}:${mm} ${dd}/${mo}`;
+}
+
 export function buildGoogleMapsDirectionUrl(
   lat: number,
   lng: number,
