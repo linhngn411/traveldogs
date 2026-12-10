@@ -103,6 +103,19 @@ export interface ItineraryItem {
   updated_at: string;
 }
 
+export type ExpensePaymentSource = "fund" | "personal";
+
+export interface FundContribution {
+  id: string;
+  trip_id: string;
+  user_id: string;
+  amount_vnd: number;
+  note: string | null;
+  contributed_at: string;
+  created_by: string;
+  created_at: string;
+}
+
 export interface ExpenseSplit {
   expense_id: string;
   user_id: string;
@@ -118,6 +131,7 @@ export interface Expense {
   title: string;
   amount_vnd: number;
   category: ExpenseCategory;
+  payment_source: ExpensePaymentSource;
   paid_by: string;
   split_type: "equal" | "custom";
   spent_at: string;
@@ -152,6 +166,7 @@ export interface TripWorkspaceData {
   items: ItineraryItem[];
   places: SavedPlace[];
   expenses: Expense[];
+  fundContributions: FundContribution[];
   attachments: Attachment[];
 }
 

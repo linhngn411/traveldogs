@@ -10,7 +10,7 @@ const DATA_DIR = path.resolve(
 );
 const DB_PATH = path.join(DATA_DIR, "traveldogs.sqlite");
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const globalForDb = globalThis as typeof globalThis & {
   __traveldogsDb?: DatabaseSync;
@@ -137,6 +137,7 @@ function initSchema(db: DatabaseSync) {
       title TEXT NOT NULL,
       amount_vnd INTEGER NOT NULL,
       category TEXT NOT NULL DEFAULT 'food',
+      payment_source TEXT NOT NULL DEFAULT 'fund' CHECK (payment_source IN ('fund', 'personal')),
       paid_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
       split_type TEXT NOT NULL DEFAULT 'equal' CHECK (split_type IN ('equal', 'custom')),
       spent_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -145,6 +146,18 @@ function initSchema(db: DatabaseSync) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_expenses_trip_id ON expenses(trip_id, spent_at DESC);
+
+    CREATE TABLE IF NOT EXISTS fund_contributions (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      amount_vnd INTEGER NOT NULL,
+      note TEXT,
+      contributed_at TEXT NOT NULL DEFAULT (datetime('now')),
+      created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_fund_contributions_trip_id ON fund_contributions(trip_id, contributed_at DESC);
 
     CREATE TABLE IF NOT EXISTS expense_splits (
       expense_id TEXT NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
@@ -171,10 +184,15 @@ function initSchema(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS idx_attachments_trip_id ON attachments(trip_id, created_at DESC);
   `);
 
-  // Tự động bổ sung cột thumbnail cho database local đã khởi tạo trước đó
+  // Tự động bổ sung cột mới cho database local đã khởi tạo trước đó
   const tripCols = db.prepare("PRAGMA table_info(trips)").all() as Array<{ name: string }>;
   if (!tripCols.some((c) => c.name === "thumbnail")) {
     db.exec("ALTER TABLE trips ADD COLUMN thumbnail TEXT;");
+  }
+
+  const expenseCols = db.prepare("PRAGMA table_info(expenses)").all() as Array<{ name: string }>;
+  if (!expenseCols.some((c) => c.name === "payment_source")) {
+    db.exec("ALTER TABLE expenses ADD COLUMN payment_source TEXT NOT NULL DEFAULT 'fund';");
   }
 }
 

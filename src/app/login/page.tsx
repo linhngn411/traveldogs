@@ -22,25 +22,25 @@ export default async function LoginPage({
     <main className="mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col justify-center px-4 py-8 pt-safe pb-safe lg:grid lg:grid-cols-12 lg:items-center lg:gap-12 lg:px-10">
       {/* Cột trái: Tranh Pixel Art Cắm trại bên hồ + Logo 4 chú chó gốc */}
       <section className="space-y-4 lg:col-span-6">
-        <div className="inline-flex items-center gap-3.5 rounded-2xl border-2 border-[#241d18] bg-[#fffdf7]/95 px-4 py-3 shadow-[3px_3px_0_#241d18]">
+        <div className="pixel-panel inline-flex items-center gap-3.5 px-4 py-3">
           <img
             src="/icons/icon-mark.png"
             alt="TravelDogs"
-            className="h-14 w-14 rounded-xl border-2 border-[#241d18] bg-[#f4eddb] object-cover"
+            className="h-14 w-14 rounded-none border-2 border-[#241d18] bg-[#f4eddb] object-cover shadow-[2px_2px_0_#241d18] pixelated"
           />
           <div>
-            <p className="font-pixel text-3xl leading-none text-bamboo-950">
+            <p className="font-pixel text-4xl leading-none text-bamboo-950">
               TravelDogs
             </p>
-            <p className="text-xs font-medium text-bamboo-600 mt-0.5">
+            <p className="text-xs font-bold text-bamboo-600 mt-0.5">
               Nhật ký cắm trại &amp; du lịch nhóm
             </p>
           </div>
         </div>
 
-        <LakesideCampBanner className="rounded-2xl shadow-[4px_4px_0_#241d18]" />
+        <LakesideCampBanner className="shadow-[4px_4px_0_#241d18]" />
 
-        <div className="rounded-2xl border-2 border-[#241d18] bg-[#fffdf7]/92 p-5 shadow-[3px_3px_0_#241d18] space-y-4">
+        <div className="pixel-panel p-5 space-y-4">
           <div className="space-y-1.5">
             <h1 className="font-pixel text-3xl leading-[1.05] text-bamboo-950 lg:text-4xl">
               Dựng trại bên hồ, lên lịch trình cùng hội bạn.
@@ -53,7 +53,7 @@ export default async function LoginPage({
 
           <div className="hidden lg:space-y-2.5 lg:block pt-1">
             <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-[#241d18] bg-[#e5f0f4] text-[#2f5d73]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none border-2 border-[#241d18] bg-[#e5f0f4] text-[#2f5d73] shadow-[2px_2px_0_#241d18]">
                 <Map className="h-4.5 w-4.5" />
               </span>
               <p className="text-sm text-bamboo-600">
@@ -64,7 +64,7 @@ export default async function LoginPage({
               </p>
             </div>
             <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-[#241d18] bg-sand-soft text-[#233d32]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none border-2 border-[#241d18] bg-sand-soft text-[#233d32] shadow-[2px_2px_0_#241d18]">
                 <Receipt className="h-4.5 w-4.5" />
               </span>
               <p className="text-sm text-bamboo-600">
@@ -75,7 +75,7 @@ export default async function LoginPage({
               </p>
             </div>
             <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-[#241d18] bg-brand-soft text-bamboo-800">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none border-2 border-[#241d18] bg-brand-soft text-bamboo-800 shadow-[2px_2px_0_#241d18]">
                 <Shield className="h-4.5 w-4.5" />
               </span>
               <p className="text-sm text-bamboo-600">
@@ -91,9 +91,9 @@ export default async function LoginPage({
 
       {/* Cột phải: Thẻ đăng nhập kiểu Sổ tay Cắm trại Pixel */}
       <section className="mt-7 lg:col-span-6 lg:mt-0">
-        <div className="mx-auto w-full max-w-md overflow-hidden rounded-2xl border-2 border-[#241d18] bg-[#fffdf7] shadow-[4px_4px_0_#241d18]">
-          <div className="border-b-2 border-[#162920] bg-[#233d32] px-6 py-4">
-            <h2 className="font-pixel text-2xl leading-none text-[#f6f1e3]">
+        <div className="pixel-panel mx-auto w-full max-w-md overflow-hidden">
+          <div className="border-b-[3px] border-[#162920] bg-[#233d32] px-6 py-4 shadow-[inset_2px_2px_0_#3a6150]">
+            <h2 className="font-pixel text-3xl leading-none text-[#f6f1e3] [text-shadow:2px_2px_0_#162920]">
               Vào trại TravelDogs
             </h2>
             <p className="text-xs text-[#b7cfc2] mt-1">
@@ -105,7 +105,7 @@ export default async function LoginPage({
             <LoginForm nextPath={nextPath} />
 
             {process.env.NODE_ENV !== "production" && (
-              <div className="rounded-xl border border-bamboo-200 bg-bamboo-50 px-3.5 py-2.5 text-xs text-bamboo-600">
+              <div className="pixel-slot px-3.5 py-2.5 text-xs text-bamboo-600">
                 <span className="font-semibold text-bamboo-950">
                   Admin local:{" "}
                 </span>

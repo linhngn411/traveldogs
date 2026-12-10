@@ -6,6 +6,7 @@ import type {
   Attachment,
   Expense,
   ExpenseSplit,
+  FundContribution,
   ItineraryItem,
   Profile,
   SavedPlace,
@@ -315,8 +316,20 @@ export function loadTripWorkspaceData(
 
   const expenses: Expense[] = rawExpenses.map((e) => ({
     ...e,
+    payment_source: e.payment_source === "personal" ? "personal" : "fund",
     amount_vnd: Number(e.amount_vnd),
     splits: splitsByExp.get(e.id) ?? [],
+  }));
+
+  const rawContributions = db
+    .prepare(
+      "SELECT * FROM fund_contributions WHERE trip_id = ? ORDER BY contributed_at DESC, created_at DESC"
+    )
+    .all(tripId) as unknown as FundContribution[];
+
+  const fundContributions: FundContribution[] = rawContributions.map((c) => ({
+    ...c,
+    amount_vnd: Number(c.amount_vnd),
   }));
 
   const attachments = db
@@ -338,6 +351,7 @@ export function loadTripWorkspaceData(
     items,
     places,
     expenses,
+    fundContributions,
     attachments,
   });
 }

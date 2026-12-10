@@ -30,6 +30,16 @@
   --color-brand-soft: #f5ebe0;    /* Nền Gỗ Nhạt */
   --color-sand-soft: #e7f1ea;     /* Nền Thông Nhạt */
 
+  /* Góc vuông sắc nét 16-bit cho toàn bộ khung/thẻ/nút game pixel */
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --radius-4xl: 0px;
+
   /* Hard Pixel Shadows — sắc nét kiểu indie game, không bóng mờ loang lổ */
   --shadow-soft: 2px 2px 0px #cfc2a8;
   --shadow-pixel: 3px 3px 0px #241d18;
@@ -62,11 +72,112 @@ body {
   letter-spacing: 0.02em;
 }
 
-/* Chống iOS Safari tự zoom khi focus input */
+/* Chống iOS Safari tự zoom khi focus input & đồng bộ ô nhập liệu kiểu game pixel 16-bit */
 input,
 select,
 textarea {
   font-size: 16px;
+}
+
+@layer base {
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: #6b442a;
+  }
+}
+
+/* Toàn bộ ô nhập liệu form mang đúng chất hốc vật phẩm RPG 16-bit */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(.pixel-input-bare),
+select:not(.pixel-input-bare),
+textarea:not(.pixel-input-bare) {
+  border-radius: 0px;
+  border: 2px solid #241d18;
+  background-color: #fffdf7;
+  box-shadow: inset 2px 2px 0 #e4dac6;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(.pixel-input-bare):focus,
+select:not(.pixel-input-bare):focus,
+textarea:not(.pixel-input-bare):focus {
+  border-color: #b94e2a;
+  box-shadow: inset 2px 2px 0 #f2dfd3;
+  outline: none;
+}
+
+/* === Hệ khung giao diện Game Pixel 16-bit (Stardew Valley × Minecraft GUI) === */
+.pixel-panel {
+  border: 2px solid #241d18;
+  border-radius: 0px;
+  background-color: #fffdf7;
+  box-shadow:
+    inset 2px 2px 0 #ffffff,
+    inset -2px -2px 0 #dfd4be,
+    4px 4px 0 #241d18;
+}
+
+.pixel-panel-sm {
+  border: 2px solid #241d18;
+  border-radius: 0px;
+  background-color: #fffdf7;
+  box-shadow:
+    inset 2px 2px 0 #ffffff,
+    inset -2px -2px 0 #e6dcc8,
+    3px 3px 0 #241d18;
+}
+
+.pixel-panel-warm {
+  border: 2px solid #241d18;
+  border-radius: 0px;
+  background-color: #f3ede0;
+  box-shadow:
+    inset 2px 2px 0 #fffdf7,
+    inset -2px -2px 0 #d5c8ae,
+    3px 3px 0 #241d18;
+}
+
+.pixel-panel-pine {
+  border: 2px solid #162920;
+  border-radius: 0px;
+  background-color: #233d32;
+  color: #f6f1e3;
+  box-shadow:
+    inset 2px 2px 0 #3a6150,
+    inset -2px -2px 0 #162920,
+    4px 4px 0 #162920;
+}
+
+.pixel-slot {
+  border: 2px solid #241d18;
+  border-radius: 0px;
+  background-color: #efe7d6;
+  box-shadow:
+    inset 2px 2px 0 #d6c8ad,
+    inset -2px -2px 0 #fffdf7;
+}
+
+.pixel-divider {
+  border-color: #cfc2a8;
+  border-style: dashed;
+}
+
+/* Thanh cuộn kiểu pixel vuông vức */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #e7decb;
+  border-left: 2px solid #cfc2a8;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #8d684c;
+  border: 2px solid #241d18;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #6b442a;
 }
 
 :focus-visible {
@@ -89,6 +200,15 @@ textarea {
 @keyframes pixel-twinkle {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
+}
+
+@keyframes pixel-cursor-blink {
+  0%, 100% { transform: translateX(0px); opacity: 1; }
+  50% { transform: translateX(2px); opacity: 0.8; }
+}
+
+.pixel-cursor-blink {
+  animation: pixel-cursor-blink 0.65s steps(2, end) infinite;
 }
 
 @keyframes pixel-ripple {
@@ -499,6 +619,30 @@ textarea {
 .mc-sonner-toast[data-type="warning"] [data-content]::before {
   content: "Chú ý!";
   color: #f2c068;
+}
+
+/* Mobile (< 640px): neo chặt góc trên phải & trượt mượt từ phải sang (ghi đè full-width mặc định của sonner) */
+@media (max-width: 639px) {
+  [data-sonner-toaster] {
+    left: auto !important;
+    right: 12px !important;
+    top: max(12px, env(safe-area-inset-top)) !important;
+    width: min(312px, calc(100vw - 24px)) !important;
+    transform: none !important;
+  }
+
+  [data-sonner-toaster] [data-sonner-toast] {
+    left: auto !important;
+    right: 0 !important;
+    width: min(312px, calc(100vw - 24px)) !important;
+  }
+
+  .mc-sonner-toast:not(:has(.mc-achievement-toast)),
+  .mc-achievement-toast {
+    width: 100% !important;
+    max-width: 100% !important;
+    animation-name: mc-advancement-slide-in !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

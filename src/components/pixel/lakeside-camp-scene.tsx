@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PixelSelect } from "@/components/ui/pixel-select";
 import { cn } from "@/lib/utils";
 
 export type CampSceneGroup = "minimal" | "detailed" | "classic";
@@ -312,26 +313,50 @@ export function LakesideCampBanner({
       />
 
       {interactive && (
-        <div className="absolute top-2.5 right-2.5 flex max-w-[92%] flex-wrap justify-end items-center gap-1 rounded-lg border-2 border-[#162920] bg-[#233d32]/90 p-1 shadow-[2px_2px_0_#162920]">
-          {BANNER_SCENES.map((s) => {
-            const active = s.id === sceneId;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => handleSelectScene(s.id)}
-                className={cn(
-                  "rounded px-2 py-0.5 text-[10px] font-bold transition cursor-pointer",
-                  active
-                    ? "bg-[#f2c068] text-[#241d18]"
-                    : "text-[#f6f1e3] hover:bg-[#182d24]"
-                )}
-              >
-                {s.label}
-              </button>
-            );
-          })}
-        </div>
+        <>
+          {/* Mobile (< md): Dropdown pixel RPG gọn gàng không che banner */}
+          <div className="absolute top-2.5 right-2.5 md:hidden">
+            <PixelSelect
+              ariaLabel="Chọn hình nền động"
+              variant="pine"
+              size="sm"
+              align="right"
+              className="w-auto min-w-[126px]"
+              value={
+                BANNER_SCENES.some((s) => s.id === sceneId)
+                  ? sceneId
+                  : BANNER_SCENES[0].id
+              }
+              onValueChange={(val) => handleSelectScene(val as CampSceneId)}
+              options={BANNER_SCENES.map((s) => ({
+                value: s.id,
+                label: s.label,
+              }))}
+            />
+          </div>
+
+          {/* Desktop (>= md): Thanh chọn nhanh 1 hàng */}
+          <div className="hidden md:flex absolute top-2.5 right-2.5 max-w-[92%] flex-wrap justify-end items-center gap-1 rounded-none border-2 border-[#162920] bg-[#233d32]/95 p-1 shadow-[3px_3px_0_#162920]">
+            {BANNER_SCENES.map((s) => {
+              const active = s.id === sceneId;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => handleSelectScene(s.id)}
+                  className={cn(
+                    "rounded-none px-2 py-0.5 text-[10px] font-bold transition cursor-pointer",
+                    active
+                      ? "bg-[#f2c068] text-[#241d18] shadow-[inset_1px_1px_0_#fff1cc]"
+                      : "text-[#f6f1e3] hover:bg-[#182d24]"
+                  )}
+                >
+                  {s.label}
+                </button>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );
@@ -478,10 +503,10 @@ export function TripThumbnailPicker({
             type="button"
             onClick={() => setGroupFilter(tab.id)}
             className={cn(
-              "rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer",
+              "rounded-none border-2 px-2.5 py-1 text-[11px] font-bold transition cursor-pointer",
               groupFilter === tab.id
-                ? "border-[#241d18] bg-[#233d32] text-[#f2c068]"
-                : "border-bamboo-200 bg-bamboo-50 text-bamboo-600 hover:bg-bamboo-100 hover:text-bamboo-950"
+                ? "border-[#162920] bg-[#233d32] text-[#f2c068] shadow-[2px_2px_0_#162920]"
+                : "border-[#241d18]/40 bg-[#fffdf7] text-bamboo-700 hover:border-[#241d18] hover:text-bamboo-950"
             )}
           >
             {tab.label}
@@ -499,10 +524,10 @@ export function TripThumbnailPicker({
               type="button"
               onClick={() => onChange(scene.id)}
               className={cn(
-                "group relative overflow-hidden rounded-xl border-2 text-left transition cursor-pointer",
+                "group relative overflow-hidden rounded-none border-2 text-left transition cursor-pointer",
                 selected
-                  ? "border-[#241d18] ring-2 ring-[#b94e2a] shadow-[2px_2px_0_#241d18]"
-                  : "border-bamboo-200 hover:border-bamboo-400"
+                  ? "border-[#b94e2a] shadow-[3px_3px_0_#241d18]"
+                  : "border-[#241d18]/60 hover:border-[#241d18]"
               )}
             >
               <div className="relative h-16 w-full overflow-hidden bg-[#233d32]">

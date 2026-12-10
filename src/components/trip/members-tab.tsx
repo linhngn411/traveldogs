@@ -25,6 +25,8 @@ import type {
   TripRole,
 } from "@/types/database";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { PixelSelect } from "@/components/ui/pixel-select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { VndInput } from "@/components/ui/vnd-input";
@@ -36,6 +38,7 @@ import {
   type CampSceneId,
 } from "@/components/pixel/lakeside-camp-scene";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
+import { UserDogAvatar } from "@/components/pixel/dog-avatars";
 
 interface MembersTabProps {
   trip: Trip;
@@ -86,6 +89,12 @@ export function MembersTab({
   );
   const [savingTrip, setSavingTrip] = useState(false);
   const [deletingTrip, setDeletingTrip] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel?: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   useEffect(() => {
     setEditName(trip.name);
@@ -271,10 +280,7 @@ export function MembersTab({
     }
   }
 
-  async function handleDeleteTrip() {
-    if (!window.confirm(`Xóa vĩnh viễn Project "${trip.name}" và toàn bộ hóa đơn?`)) {
-      return;
-    }
+  async function executeDeleteTrip() {
     try {
       setDeletingTrip(true);
       const res = await fetch(`/api/trips/${trip.id}`, { method: "DELETE" });
@@ -290,23 +296,32 @@ export function MembersTab({
     }
   }
 
+  function handleDeleteTrip() {
+    setConfirmState({
+      title: "Xác nhận xóa vĩnh viễn Project?",
+      description: `Xóa vĩnh viễn Project "${trip.name}" cùng toàn bộ lịch trình, địa điểm, quỹ chi tiêu và hóa đơn?\nThao tác này không thể hoàn tác.`,
+      confirmLabel: "Xóa vĩnh viễn",
+      onConfirm: executeDeleteTrip,
+    });
+  }
+
   return (
     <div className="mx-auto max-w-5xl px-3 pt-3 pb-28 lg:px-6 lg:py-6 lg:pb-12">
       <div className="space-y-4 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6 lg:space-y-0">
         {/* Cột phải trên Desktop: Phân quyền nhanh + Link mời/QR */}
         <div className="space-y-4 lg:col-span-5 lg:order-2">
           {isAdmin && (
-            <div className="rounded-2xl border border-[#d3e2d7] bg-sand-soft p-4 space-y-3 shadow-[var(--shadow-soft)]">
+            <div className="pixel-panel bg-[#e7f1ea] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-4.5 w-4.5 text-[#4f6f5b]" />
-                  <h2 className="text-sm font-bold text-[#3a5544]">
+                  <ShieldCheck className="h-4.5 w-4.5 text-[#2e5b45]" />
+                  <h2 className="font-pixel text-2xl leading-none text-[#233d32]">
                     Cấp quyền tài khoản (Admin)
                   </h2>
                 </div>
                 <Link
                   href="/admin"
-                  className="text-xs font-semibold text-[#3a5544] hover:underline"
+                  className="text-xs font-bold text-[#233d32] hover:underline"
                 >
                   Quản trị →
                 </Link>
@@ -317,30 +332,34 @@ export function MembersTab({
                   onSubmit={handleAssignExistingUser}
                   className="space-y-2.5"
                 >
-                  <select
-                    required
+                  <PixelSelect
+                    ariaLabel="Chọn tài khoản có sẵn"
+                    placeholder="-- Chọn tài khoản có sẵn --"
                     value={pickUserId}
-                    onChange={(e) => setPickUserId(e.target.value)}
-                    className="w-full rounded-2xl border border-amber-300 bg-white px-3 py-2.5 text-sm font-bold text-bamboo-950"
-                  >
-                    <option value="">-- Chọn tài khoản có sẵn --</option>
-                    {unassignedUsers.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.display_name} (@{u.username})
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={setPickUserId}
+                    options={[
+                      { value: "", label: "-- Chọn tài khoản có sẵn --" },
+                      ...unassignedUsers.map((u) => ({
+                        value: u.id,
+                        label: `${u.display_name} (@${u.username})`,
+                      })),
+                    ]}
+                  />
                   <div className="flex gap-2">
-                    <select
-                      value={pickRole}
-                      onChange={(e) => setPickRole(e.target.value as TripRole)}
-                      className="flex-1 rounded-2xl border border-amber-300 bg-white px-3 py-2.5 text-xs font-bold"
-                    >
-                      <option value="editor">Quyền: Cộng tác</option>
-                      <option value="viewer">Quyền: Chỉ xem</option>
-                      <option value="owner">Quyền: Chủ Project</option>
-                    </select>
-                    <Button type="submit" size="sm" disabled={assigning}>
+                    <div className="flex-1 min-w-0">
+                      <PixelSelect
+                        size="sm"
+                        ariaLabel="Chọn quyền Project"
+                        value={pickRole}
+                        onValueChange={(val) => setPickRole(val as TripRole)}
+                        options={[
+                          { value: "editor", label: "Quyền: Cộng tác" },
+                          { value: "viewer", label: "Quyền: Chỉ xem" },
+                          { value: "owner", label: "Quyền: Chủ Project" },
+                        ]}
+                      />
+                    </div>
+                    <Button type="submit" size="sm" disabled={assigning || !pickUserId}>
                       {assigning ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
@@ -362,11 +381,11 @@ export function MembersTab({
           )}
 
           {isOwner && (
-            <div className="rounded-[24px] border border-bamboo-200/80 bg-white p-4 space-y-3 shadow-xs">
+            <div className="pixel-panel p-4 space-y-3">
               <div className="flex items-center gap-2">
-                <UserPlus className="h-5 w-5 text-bamboo-700" />
-                <h2 className="text-sm font-extrabold text-bamboo-950">
-                  Mời bằng Link & Mã QR
+                <UserPlus className="h-5 w-5 text-bamboo-800" />
+                <h2 className="font-pixel text-2xl leading-none text-bamboo-950">
+                  Mời bằng Link &amp; Mã QR
                 </h2>
               </div>
               <p className="text-xs text-bamboo-600 leading-relaxed">
@@ -375,16 +394,19 @@ export function MembersTab({
               </p>
 
               <div className="flex gap-2">
-                <select
-                  value={inviteRole}
-                  onChange={(e) =>
-                    setInviteRole(e.target.value as "editor" | "viewer")
-                  }
-                  className="flex-1 rounded-2xl border border-bamboo-200 bg-white px-3 py-2.5 text-sm font-medium text-bamboo-950"
-                >
-                  <option value="editor">Quyền: Cộng tác</option>
-                  <option value="viewer">Quyền: Chỉ xem</option>
-                </select>
+                <div className="flex-1 min-w-0">
+                  <PixelSelect
+                    ariaLabel="Quyền của link mời"
+                    value={inviteRole}
+                    onValueChange={(val) =>
+                      setInviteRole(val as "editor" | "viewer")
+                    }
+                    options={[
+                      { value: "editor", label: "Quyền: Cộng tác" },
+                      { value: "viewer", label: "Quyền: Chỉ xem" },
+                    ]}
+                  />
+                </div>
                 <Button onClick={handleCreateInvite} disabled={creatingInvite}>
                   {creatingInvite ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -416,7 +438,15 @@ export function MembersTab({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleRevokeInvite(inv.id)}
+                        onClick={() =>
+                          setConfirmState({
+                            title: "Thu hồi link mời?",
+                            description:
+                              "Link mời và mã QR này sẽ hết hiệu lực ngay lập tức. Bạn bè chưa bấm link sẽ không tham gia được nữa.",
+                            confirmLabel: "Thu hồi link",
+                            onConfirm: () => handleRevokeInvite(inv.id),
+                          })
+                        }
                         className="rounded-lg px-2 py-1 font-bold text-red-600 hover:bg-red-50 cursor-pointer"
                       >
                         Thu hồi
@@ -431,12 +461,12 @@ export function MembersTab({
 
         {/* Cột trái trên Desktop: Danh sách thành viên & Cài đặt Project */}
         <div className="space-y-4 lg:col-span-7 lg:order-1">
-          <div className="rounded-[24px] border border-bamboo-200/80 bg-white p-4 space-y-3 shadow-xs">
+          <div className="pixel-panel p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-bamboo-950">
+              <h2 className="font-pixel text-2xl leading-none text-bamboo-950">
                 Tài khoản được cấp quyền ({members.length})
               </h2>
-              <Badge className="bg-bamboo-100 text-bamboo-600 border-bamboo-200">
+              <Badge className="bg-bamboo-100 text-bamboo-800 border-[#241d18]">
                 <Shield className="h-3 w-3" />
                 Project Isolation
               </Badge>
@@ -449,11 +479,13 @@ export function MembersTab({
                 return (
                   <div
                     key={m.user_id}
-                    className="flex items-center gap-3 rounded-xl bg-bamboo-50 p-3 border border-bamboo-100"
+                    className="pixel-slot flex items-center gap-3 p-3"
                   >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-sm font-bold text-bamboo-800">
-                      {(m.profile?.display_name ?? "?").slice(0, 1).toUpperCase()}
-                    </div>
+                    <UserDogAvatar
+                      avatarUrl={m.profile?.avatar_url}
+                      displayName={m.profile?.display_name ?? "?"}
+                      size="md"
+                    />
 
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-extrabold text-bamboo-950">
@@ -475,23 +507,31 @@ export function MembersTab({
                       </Badge>
                     ) : isOwner && !isMe ? (
                       <div className="flex items-center gap-1.5">
-                        <select
+                        <PixelSelect
+                          size="sm"
+                          align="right"
+                          ariaLabel="Đổi quyền thành viên"
+                          className="w-[126px]"
                           value={m.role}
-                          onChange={(e) =>
-                            handleChangeRole(
-                              m.user_id,
-                              e.target.value as TripRole
-                            )
+                          onValueChange={(val) =>
+                            handleChangeRole(m.user_id, val as TripRole)
                           }
-                          className="rounded-xl border border-bamboo-200 bg-white px-2 py-1.5 text-xs font-bold"
-                        >
-                          <option value="editor">Cộng tác</option>
-                          <option value="viewer">Chỉ xem</option>
-                          <option value="owner">Chủ Project</option>
-                        </select>
+                          options={[
+                            { value: "editor", label: "Cộng tác" },
+                            { value: "viewer", label: "Chỉ xem" },
+                            { value: "owner", label: "Chủ Project" },
+                          ]}
+                        />
                         <button
                           type="button"
-                          onClick={() => handleRemoveMember(m.user_id, false)}
+                          onClick={() =>
+                            setConfirmState({
+                              title: "Thu hồi quyền thành viên?",
+                              description: `Gỡ ${m.profile?.display_name ?? "thành viên"} (@${m.profile?.username ?? ""}) khỏi Project "${trip.name}"?`,
+                              confirmLabel: "Thu hồi quyền",
+                              onConfirm: () => handleRemoveMember(m.user_id, false),
+                            })
+                          }
                           aria-label="Thu hồi quyền"
                           className="flex h-9 w-9 items-center justify-center rounded-xl text-red-600 hover:bg-red-50 cursor-pointer"
                         >
@@ -510,7 +550,14 @@ export function MembersTab({
                         {isMe && m.role !== "owner" && (
                           <button
                             type="button"
-                            onClick={() => handleRemoveMember(m.user_id, true)}
+                            onClick={() =>
+                              setConfirmState({
+                                title: "Rời khỏi Project?",
+                                description: `Bạn sẽ rời khỏi Project "${trip.name}" và cần được mời lại nếu muốn truy cập sau.`,
+                                confirmLabel: "Rời Project",
+                                onConfirm: () => handleRemoveMember(m.user_id, true),
+                              })
+                            }
                             className="rounded-xl px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50 cursor-pointer"
                           >
                             Rời
@@ -527,7 +574,7 @@ export function MembersTab({
           {myRole !== "viewer" && (
             <form
               onSubmit={handleSaveTrip}
-              className="rounded-2xl border-2 border-[#241d18] bg-[#fffdf7] p-4 space-y-4 shadow-[3px_3px_0_#241d18]"
+              className="pixel-panel p-4 space-y-4"
             >
               <div>
                 <h2 className="font-pixel text-2xl leading-none text-bamboo-950">
@@ -563,10 +610,10 @@ export function MembersTab({
                       type="button"
                       title={choice.label}
                       onClick={() => setEditEmoji(choice.key)}
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition cursor-pointer ${
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-none border-2 transition cursor-pointer ${
                         editEmoji === choice.key
-                          ? "bg-bamboo-800 text-white ring-2 ring-bamboo-800/30"
-                          : "bg-bamboo-100 text-bamboo-600 hover:bg-bamboo-200/70 hover:text-bamboo-950"
+                          ? "border-[#241d18] bg-bamboo-800 text-white shadow-[2px_2px_0_#241d18]"
+                          : "border-[#241d18]/40 bg-[#fffdf7] text-bamboo-600 hover:border-[#241d18] hover:text-bamboo-950"
                       }`}
                     >
                       <choice.Icon className="h-5 w-5" />
@@ -632,7 +679,7 @@ export function MembersTab({
       >
         {generatedUrl && (
           <div className="space-y-4 text-center">
-            <div className="mx-auto inline-flex rounded-3xl border border-bamboo-200 bg-white p-5 shadow-sm">
+            <div className="pixel-panel mx-auto inline-flex p-5">
               <QRCodeSVG
                 value={generatedUrl}
                 size={210}
@@ -641,7 +688,7 @@ export function MembersTab({
               />
             </div>
 
-            <div className="flex items-center gap-2 rounded-2xl border border-bamboo-200 bg-white px-3 py-2.5 text-left">
+            <div className="pixel-slot flex items-center gap-2 px-3 py-2.5 text-left">
               <Link2 className="h-4 w-4 shrink-0 text-bamboo-600" />
               <span className="truncate text-xs font-mono text-bamboo-950 flex-1">
                 {generatedUrl}
@@ -664,6 +711,15 @@ export function MembersTab({
           </div>
         )}
       </BottomSheet>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => !open && setConfirmState(null)}
+        title={confirmState?.title ?? ""}
+        description={confirmState?.description ?? ""}
+        confirmLabel={confirmState?.confirmLabel}
+        onConfirm={() => confirmState?.onConfirm()}
+      />
     </div>
   );
 }

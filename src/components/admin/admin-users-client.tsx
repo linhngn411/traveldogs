@@ -17,15 +17,25 @@ import {
 } from "lucide-react";
 import type { TripRole } from "@/types/database";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { PixelSelect } from "@/components/ui/pixel-select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TripIcon } from "@/components/ui/app-icons";
+import {
+  DogAvatarPicker,
+  DogAvatarPickerSheet,
+  UserDogAvatar,
+} from "@/components/pixel/dog-avatars";
+import { findDogAvatarByUrl } from "@/lib/dog-avatars";
+import { showAchievementToast } from "@/components/ui/minecraft-toaster";
 import { cn } from "@/lib/utils";
 
 export interface AdminUserRow {
   id: string;
   username: string;
   display_name: string;
+  avatar_url?: string | null;
   system_role: "admin" | "user";
   is_active: boolean;
   created_at: string;
@@ -60,6 +70,7 @@ export function AdminUsersClient({
   const [newUsername, setNewUsername] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [newAvatarUrl, setNewAvatarUrl] = useState<string | null>(null);
   const [newAssignments, setNewAssignments] = useState<Record<string, TripRole>>(
     {}
   );
@@ -69,10 +80,18 @@ export function AdminUsersClient({
   const [editingUser, setEditingUser] = useState<AdminUserRow | null>(null);
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editPassword, setEditPassword] = useState("");
+  const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null);
   const [editAssignments, setEditAssignments] = useState<
     Record<string, TripRole>
   >({});
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Quick change avatar sheet cho bất kỳ user nào
+  const [avatarTargetUser, setAvatarTargetUser] = useState<AdminUserRow | null>(
+    null
+  );
+  const [confirmDeleteUser, setConfirmDeleteUser] =
+    useState<AdminUserRow | null>(null);
 
   // Credentials popup sau khi tạo tài khoản mới để Admin copy gửi bạn
   const [createdCreds, setCreatedCreds] = useState<{
@@ -127,6 +146,7 @@ export function AdminUsersClient({
           username: newUsername.trim().toLowerCase(),
           display_name: newDisplayName.trim(),
           password: newPassword,
+          avatar_url: newAvatarUrl,
           projects,
         }),
       });
@@ -145,6 +165,7 @@ export function AdminUsersClient({
       setNewUsername("");
       setNewDisplayName("");
       setNewPassword("");
+      setNewAvatarUrl(null);
       setNewAssignments({});
       toast.success("Đã tạo tài khoản & cấp quyền Project!");
       await refreshData();
@@ -157,6 +178,7 @@ export function AdminUsersClient({
     setEditingUser(u);
     setEditDisplayName(u.display_name);
     setEditPassword("");
+    setEditAvatarUrl(u.avatar_url ?? null);
     const map: Record<string, TripRole> = {};
     for (const p of u.projects) {
       map[p.trip_id] = p.role;
@@ -169,8 +191,10 @@ export function AdminUsersClient({
     if (!editingUser) return;
     try {
       setSavingEdit(true);
+      const avatarChanged = (editingUser.avatar_url ?? null) !== editAvatarUrl;
       const payload: Record<string, unknown> = {
         display_name: editDisplayName.trim(),
+        avatar_url: editAvatarUrl,
       };
       if (editPassword.trim().length > 0) {
         payload.password = editPassword;
@@ -192,7 +216,18 @@ export function AdminUsersClient({
         return;
       }
 
-      toast.success("Đã cập nhật tài khoản & quyền Project!");
+      if (avatarChanged) {
+        const dog = findDogAvatarByUrl(editAvatarUrl);
+        showAchievementToast({
+          heading: "Đã đạt thành tựu!",
+          title: `Cập nhật Avatar cho ${editDisplayName.trim()}`,
+          subtitle: dog ? dog.label : "Dùng chữ cái mặc định",
+          thumbnailSrc: dog?.url,
+          variant: "goal",
+        });
+      } else {
+        toast.success("Đã cập nhật tài khoản & quyền Project!");
+      }
       setEditingUser(null);
       await refreshData();
     } finally {
@@ -215,14 +250,7 @@ export function AdminUsersClient({
     await refreshData();
   }
 
-  async function handleDeleteUser(u: AdminUserRow) {
-    if (
-      !window.confirm(
-        `Xóa tài khoản @${u.username} (${u.display_name})? Tài khoản sẽ mất quyền truy cập mọi Project.`
-      )
-    ) {
-      return;
-    }
+  async function executeDeleteUser(u: AdminUserRow) {
     const res = await fetch(`/api/admin/users/${u.id}`, { method: "DELETE" });
     const data = await res.json();
     if (!res.ok) {
@@ -253,7 +281,7 @@ export function AdminUsersClient({
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href="/"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] hover:bg-[#2c4d3f] transition"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[2px_2px_0_#162920] hover:bg-[#2c4d3f] transition"
               aria-label="Về trang chủ"
             >
               <ChevronLeft className="h-5 w-5" />
@@ -281,21 +309,21 @@ export function AdminUsersClient({
       <main className="mx-auto max-w-6xl px-4 pt-5 space-y-5 sm:px-6 lg:px-8">
         {/* Thống kê nhanh */}
         <div className="grid grid-cols-3 gap-3">
-          <div className="rounded-xl border-2 border-[#241d18] bg-[#fffdf7] p-3.5 shadow-[3px_3px_0_#241d18]">
+          <div className="pixel-panel-sm p-3.5">
             <p className="text-[11px] font-bold text-bamboo-600">Tài khoản bạn bè</p>
-            <p className="text-2xl font-extrabold text-bamboo-950 mt-0.5 tabular-nums">
+            <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1 tabular-nums">
               {normalUsersCount}
             </p>
           </div>
-          <div className="rounded-xl border-2 border-[#241d18] bg-[#fffdf7] p-3.5 shadow-[3px_3px_0_#241d18]">
+          <div className="pixel-panel-sm p-3.5">
             <p className="text-[11px] font-bold text-bamboo-600">Đang hoạt động</p>
-            <p className="text-2xl font-extrabold text-[#2e5b45] mt-0.5 tabular-nums">
+            <p className="font-pixel text-3xl leading-none text-[#2e5b45] mt-1 tabular-nums">
               {users.filter((u) => u.is_active).length}
             </p>
           </div>
-          <div className="rounded-xl border-2 border-[#241d18] bg-[#fffdf7] p-3.5 shadow-[3px_3px_0_#241d18]">
+          <div className="pixel-panel-sm p-3.5">
             <p className="text-[11px] font-bold text-bamboo-600">Project du lịch</p>
-            <p className="text-2xl font-extrabold text-bamboo-950 mt-0.5 tabular-nums">
+            <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1 tabular-nums">
               {trips.length}
             </p>
           </div>
@@ -304,7 +332,7 @@ export function AdminUsersClient({
         {/* Danh sách tài khoản & Project được cấp */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-bamboo-950">
+            <h2 className="flex items-center gap-2 font-pixel text-2xl text-bamboo-950">
               <Users className="h-4 w-4 text-bamboo-700" />
               Danh sách tài khoản ({users.length})
             </h2>
@@ -317,24 +345,29 @@ export function AdminUsersClient({
                 <div
                   key={u.id}
                   className={cn(
-                    "rounded-2xl border bg-white p-4 shadow-[var(--shadow-soft)] space-y-3",
-                    u.is_active
-                      ? "border-bamboo-200/80"
-                      : "border-[#f1d4d1] bg-[#fdf1f0]/50 opacity-85"
+                    "pixel-panel-sm p-4 space-y-3",
+                    !u.is_active && "bg-[#fdf1f0] opacity-85"
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={cn(
-                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold",
-                          isAdmin
-                            ? "bg-bamboo-800 text-white"
-                            : "bg-brand-soft text-bamboo-800"
-                        )}
+                      <button
+                        type="button"
+                        onClick={() => setAvatarTargetUser(u)}
+                        title={`Đổi Avatar Chó cho ${u.display_name}`}
+                        className="shrink-0 cursor-pointer transition hover:-translate-y-[1px]"
                       >
-                        {u.display_name.slice(0, 1).toUpperCase()}
-                      </div>
+                        <UserDogAvatar
+                          avatarUrl={u.avatar_url}
+                          displayName={u.display_name}
+                          size="md"
+                          fallbackClassName={
+                            isAdmin
+                              ? "bg-bamboo-800 text-[#f2c068]"
+                              : "bg-brand-soft text-bamboo-800"
+                          }
+                        />
+                      </button>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="truncate text-sm font-bold text-bamboo-950">
@@ -357,6 +390,13 @@ export function AdminUsersClient({
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setAvatarTargetUser(u)}
+                        className="h-9 rounded-none border-2 border-[#241d18] bg-[#fffdf7] px-2.5 text-xs font-extrabold text-bamboo-950 shadow-[2px_2px_0_#241d18] hover:bg-[#e7decb] active:translate-y-[1px] transition cursor-pointer"
+                      >
+                        Avatar
+                      </button>
                       <Button
                         size="sm"
                         variant="secondary"
@@ -381,7 +421,7 @@ export function AdminUsersClient({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteUser(u)}
+                            onClick={() => setConfirmDeleteUser(u)}
                             title="Xóa tài khoản"
                             className="flex h-9 w-9 items-center justify-center rounded-xl text-red-600 hover:bg-red-50 cursor-pointer"
                           >
@@ -485,6 +525,17 @@ export function AdminUsersClient({
             />
           </div>
 
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-bamboo-600">
+              Chọn Avatar Chó cho tài khoản (tùy chọn)
+            </label>
+            <DogAvatarPicker
+              value={newAvatarUrl}
+              displayName={newDisplayName || newUsername || "?"}
+              onChange={setNewAvatarUrl}
+            />
+          </div>
+
           <div className="space-y-2">
             <label className="text-xs font-semibold text-bamboo-600">
               Cho phép truy cập các Project du lịch:
@@ -528,22 +579,26 @@ export function AdminUsersClient({
                       </label>
 
                       {checked && (
-                        <select
+                        <PixelSelect
+                          size="sm"
+                          align="right"
+                          ariaLabel={`Quyền cho ${t.name}`}
+                          className="w-[126px] shrink-0"
                           value={assignedRole}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setAssignmentRole(
                               newAssignments,
                               setNewAssignments,
                               t.id,
-                              e.target.value as TripRole
+                              val as TripRole
                             )
                           }
-                          className="rounded-xl border border-bamboo-300 bg-white px-2.5 py-1.5 text-xs font-bold"
-                        >
-                          <option value="editor">Cộng tác</option>
-                          <option value="viewer">Chỉ xem</option>
-                          <option value="owner">Chủ Project</option>
-                        </select>
+                          options={[
+                            { value: "editor", label: "Cộng tác" },
+                            { value: "viewer", label: "Chỉ xem" },
+                            { value: "owner", label: "Chủ Project" },
+                          ]}
+                        />
                       )}
                     </div>
                   );
@@ -601,6 +656,17 @@ export function AdminUsersClient({
               />
             </div>
 
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-bamboo-600">
+                Avatar Chó của tài khoản
+              </label>
+              <DogAvatarPicker
+                value={editAvatarUrl}
+                displayName={editDisplayName || editingUser.display_name}
+                onChange={setEditAvatarUrl}
+              />
+            </div>
+
             {editingUser.system_role !== "admin" && (
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-bamboo-600">
@@ -640,22 +706,26 @@ export function AdminUsersClient({
                         </label>
 
                         {checked && (
-                          <select
+                          <PixelSelect
+                            size="sm"
+                            align="right"
+                            ariaLabel={`Quyền cho ${t.name}`}
+                            className="w-[126px] shrink-0"
                             value={assignedRole}
-                            onChange={(e) =>
+                            onValueChange={(val) =>
                               setAssignmentRole(
                                 editAssignments,
                                 setEditAssignments,
                                 t.id,
-                                e.target.value as TripRole
+                                val as TripRole
                               )
                             }
-                            className="rounded-xl border border-bamboo-300 bg-white px-2.5 py-1.5 text-xs font-bold"
-                          >
-                            <option value="editor">Cộng tác</option>
-                            <option value="viewer">Chỉ xem</option>
-                            <option value="owner">Chủ Project</option>
-                          </select>
+                            options={[
+                              { value: "editor", label: "Cộng tác" },
+                              { value: "viewer", label: "Chỉ xem" },
+                              { value: "owner", label: "Chủ Project" },
+                            ]}
+                          />
                         )}
                       </div>
                     );
@@ -710,6 +780,39 @@ export function AdminUsersClient({
           </div>
         )}
       </BottomSheet>
+
+      {/* Bottom Sheet đổi nhanh Avatar Chó cho bất kỳ tài khoản nào */}
+      {avatarTargetUser && (
+        <DogAvatarPickerSheet
+          open={Boolean(avatarTargetUser)}
+          onOpenChange={(open) => !open && setAvatarTargetUser(null)}
+          currentAvatarUrl={avatarTargetUser.avatar_url ?? null}
+          displayName={avatarTargetUser.display_name}
+          username={avatarTargetUser.username}
+          endpoint={`/api/admin/users/${avatarTargetUser.id}`}
+          title={`Chọn Avatar Chó: ${avatarTargetUser.display_name}`}
+          onSaved={async () => {
+            await refreshData();
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteUser)}
+        onOpenChange={(open) => !open && setConfirmDeleteUser(null)}
+        title="Xác nhận xóa tài khoản?"
+        description={
+          confirmDeleteUser
+            ? `Xóa tài khoản @${confirmDeleteUser.username} (${confirmDeleteUser.display_name})?\nTài khoản sẽ mất quyền truy cập mọi Project và không thể hoàn tác.`
+            : ""
+        }
+        confirmLabel="Xóa tài khoản"
+        onConfirm={async () => {
+          if (confirmDeleteUser) {
+            await executeDeleteUser(confirmDeleteUser);
+          }
+        }}
+      />
     </div>
   );
 }

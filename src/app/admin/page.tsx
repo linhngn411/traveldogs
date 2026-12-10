@@ -20,7 +20,7 @@ export default async function AdminPage() {
   const db = getDb();
   const users = db
     .prepare(
-      `SELECT id, username, display_name, system_role, is_active, created_at
+      `SELECT id, username, display_name, avatar_url, system_role, is_active, created_at
        FROM users
        ORDER BY CASE WHEN system_role = 'admin' THEN 0 ELSE 1 END, created_at DESC`
     )
@@ -28,6 +28,7 @@ export default async function AdminPage() {
     id: string;
     username: string;
     display_name: string;
+    avatar_url: string | null;
     system_role: "admin" | "user";
     is_active: number;
     created_at: string;

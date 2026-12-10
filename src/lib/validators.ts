@@ -44,6 +44,7 @@ export const adminCreateUserSchema = z.object({
   username: usernameSchema,
   display_name: z.string().trim().min(1, "Vui lòng nhập tên hiển thị").max(80),
   password: passwordSchema,
+  avatar_url: z.string().trim().max(255).nullable().optional(),
   projects: z
     .array(
       z.object({
@@ -57,6 +58,7 @@ export const adminCreateUserSchema = z.object({
 export const adminUpdateUserSchema = z.object({
   display_name: z.string().trim().min(1).max(80).optional(),
   password: passwordSchema.optional(),
+  avatar_url: z.string().trim().max(255).nullable().optional(),
   is_active: z.boolean().optional(),
   projects: z
     .array(
@@ -134,6 +136,7 @@ export const createExpenseSchema = z.object({
   title: z.string().trim().min(1, "Vui lòng nhập tên khoản chi").max(200),
   amount_vnd: z.coerce.number().int().min(1, "Số tiền phải lớn hơn 0").max(1_000_000_000),
   category: z.enum(expenseCategories).default("food"),
+  payment_source: z.enum(["fund", "personal"]).default("fund"),
   paid_by: z.string().uuid(),
   place_id: z.string().uuid().optional().nullable(),
   itinerary_item_id: z.string().uuid().optional().nullable(),
@@ -147,7 +150,31 @@ export const createExpenseSchema = z.object({
       })
     )
     .optional(),
+  spent_at: z.string().trim().max(40).optional().nullable(),
   note: z.string().trim().max(1000).optional().nullable(),
+});
+
+export const createFundContributionsSchema = z.object({
+  contributions: z
+    .array(
+      z.object({
+        user_id: z.string().uuid(),
+        amount_vnd: z.coerce
+          .number()
+          .int()
+          .min(1, "Số tiền góp quỹ phải lớn hơn 0")
+          .max(1_000_000_000),
+        contributed_at: z
+          .string()
+          .trim()
+          .regex(/^\d{4}-\d{2}-\d{2}$/, "Ngày góp quỹ không hợp lệ")
+          .optional()
+          .nullable()
+          .or(z.literal("")),
+        note: z.string().trim().max(400).optional().nullable(),
+      })
+    )
+    .min(1, "Chọn ít nhất 1 thành viên góp quỹ"),
 });
 
 export const placesSearchSchema = z.object({

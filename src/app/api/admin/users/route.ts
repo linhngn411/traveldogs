@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { hashPassword } from "@/lib/crypto";
 import { adminCreateUserSchema } from "@/lib/validators";
+import { isValidDogAvatarUrl } from "@/lib/dog-avatars";
 import { emitTripUpdate } from "@/lib/realtime";
 
 export async function GET() {
@@ -93,7 +94,14 @@ export async function POST(request: Request) {
   }
 
   const db = getDb();
-  const { username, display_name, password, projects } = parsed.data;
+  const { username, display_name, password, avatar_url, projects } = parsed.data;
+  const normalizedAvatarUrl = avatar_url || null;
+  if (!isValidDogAvatarUrl(normalizedAvatarUrl)) {
+    return NextResponse.json(
+      { error: "Avatar không nằm trong bộ sưu tập hợp lệ" },
+      { status: 400 }
+    );
+  }
 
   const existing = db
     .prepare("SELECT id FROM users WHERE lower(username) = ?")
@@ -109,9 +117,17 @@ export async function POST(request: Request) {
   const now = new Date().toISOString();
 
   db.prepare(
-    `INSERT INTO users (id, username, display_name, password_hash, system_role, is_active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'user', 1, ?, ?)`
-  ).run(userId, username.toLowerCase(), display_name, hashPassword(password), now, now);
+    `INSERT INTO users (id, username, display_name, avatar_url, password_hash, system_role, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'user', 1, ?, ?)`
+  ).run(
+    userId,
+    username.toLowerCase(),
+    display_name,
+    normalizedAvatarUrl,
+    hashPassword(password),
+    now,
+    now
+  );
 
   const insertMember = db.prepare(
     `INSERT OR REPLACE INTO trip_members (trip_id, user_id, role, joined_at)
@@ -134,6 +150,7 @@ export async function POST(request: Request) {
         id: userId,
         username: username.toLowerCase(),
         display_name,
+        avatar_url: normalizedAvatarUrl,
         system_role: "user",
         is_active: true,
       },

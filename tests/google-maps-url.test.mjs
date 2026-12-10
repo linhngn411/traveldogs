@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   buildGoogleMapsDirectionsEmbedUrl,
   buildGoogleMapsEmbedUrl,
+  extractGoogleMapsCid,
+  isGoogleMapsUrl,
   parseCoordsFromGoogleMapsInput,
 } from "../src/lib/google-maps-url.ts";
 
@@ -50,4 +52,24 @@ test("parseCoordsFromGoogleMapsInput extracts lat/lng from common Google Maps UR
   );
 
   assert.equal(parseCoordsFromGoogleMapsInput("not a coord"), null);
+});
+
+test("Google Maps CID and short URLs are detected and embedded cleanly", () => {
+  const sample =
+    "google.com/maps?cid=6893897880877421076&g_mp=CiVnb29nbGUubWFwcy5wbGFjZXMudjEuUGxhY2VzLkdldFBsYWNlEAMYASAF";
+  assert.equal(isGoogleMapsUrl(sample), true);
+  assert.equal(isGoogleMapsUrl("https://maps.app.goo.gl/abc123"), true);
+  assert.equal(isGoogleMapsUrl("https://evil.example.com/maps?cid=123"), false);
+  assert.equal(extractGoogleMapsCid(sample), "6893897880877421076");
+
+  const embed = buildGoogleMapsEmbedUrl({ cid: "6893897880877421076" });
+  assert.ok(embed.includes("cid=6893897880877421076"));
+  assert.ok(embed.includes("output=embed"));
+
+  assert.deepEqual(
+    parseCoordsFromGoogleMapsInput(
+      "https://maps.google.com/maps/api/staticmap?center=11.9455%2C108.4362&zoom=16"
+    ),
+    { lat: 11.9455, lng: 108.4362 }
+  );
 });

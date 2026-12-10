@@ -64,3 +64,10 @@ All assets below were downloaded from OpenGameArt.org under open licenses (CC0 /
 - `ghibli-clouds.gif` — Minimalist moonlit drifting pixel clouds
 - `twilight-pine-clouds.gif`, `starry-pine-hills.gif`, `campfire-night.gif` — Clean low-detail night/twilight pine scenes
 - *(Earlier high-detail GIFs archived in `animated_bg/detailed/`)*
+
+## Wave 5 — Pixel Art Dog User Avatars (`avatars/dogs/` — 191 Pure Dog Avatars)
+- **TravelDogs Mascot Puppies (4 PNGs):** `mascot-shiba-scarf.png`, `mascot-brown-collie.png`, `mascot-cool-pug.png`, `mascot-golden-lab.png` — Cropped from the official TravelDogs pixel logo (`public/traveldogs_logo.png`).
+- **Animated Pixel Dog GIFs (100 GIFs):** `gif-*.gif` — Curated & visually verified animated pixel dog GIFs from GIPHY across Corgi, Shiba, Doge, Pug, Dachshund, Poodle, Husky, Golden, Samoyed, Pomeranian, Dalmatian, Bulldog, Minecraft Wolf, Retro 8-bit & meme dogs (Pochita, Snoopy, This Is Fine, Nyan Dachshund, Duck Hunt, etc.).
+- **Pixel RPG Dogs (87 PNGs — 100% Dogs & Wolves):**
+  - `rpg-dog-*.png` (64 PNGs) — Bespoke 16-bit Pixel RPG Dog portraits designed specifically for TravelDogs (Shiba Knight/Samurai/Explorer/Astrologer/Merchant/Tavern, Corgi Wizard/Camper/King/Archer/Treasure, Pug Rogue/Pirate/Potion/Innkeeper/Necromancer, Husky Ranger/Viking/Ice Paladin/Moon Mage, Golden Cleric/Chef/Sun Knight/Lakeside, Dachshund Ninja/Dragon, Dalmatian Alchemist/Fire Mage, Akita Samurai/Ronin, Collie Scout/Herbalist, Doberman Dark Knight, Samoyed Frost/Cloud, Pomeranian Royal/Princess, Poodle Scholar/Fortune, Bulldog Viking/Blacksmith, Chihuahua Cowboy, Bernese Druid, Malamute, Cavalier, Boxer, Whippet, Bernard Medic, Papillon, Great Dane, Schnauzer, Basset, Yorkie, Ridgeback, Labrador Campfire...).
+  - `oga-*.png` (19 PNGs) & `rpg-foo-dog-guardian.png`, `rpg-tiny-shiba.png`, `rpg-tiny-grey-wolf.png`, `rpg-tiny-black-wolf.png` (4 PNGs) — Classic pixel RPG dog/wolf avatars from OpenGameArt.org (CC0 / CC-BY / OGA-BY).

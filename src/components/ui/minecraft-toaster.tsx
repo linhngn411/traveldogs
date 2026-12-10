@@ -163,7 +163,7 @@ export function MinecraftToaster() {
     <Toaster
       position="top-right"
       offset={{ top: 16, right: 16 }}
-      mobileOffset={{ top: 12, left: 12, right: 12 }}
+      mobileOffset={{ top: 12, right: 12 }}
       gap={10}
       duration={3800}
       icons={{

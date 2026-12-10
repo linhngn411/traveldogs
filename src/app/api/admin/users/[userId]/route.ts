@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { hashPassword } from "@/lib/crypto";
 import { adminUpdateUserSchema } from "@/lib/validators";
+import { isValidDogAvatarUrl } from "@/lib/dog-avatars";
 import { emitTripUpdate } from "@/lib/realtime";
 
 export async function PATCH(
@@ -49,6 +50,27 @@ export async function PATCH(
       now,
       userId
     );
+  }
+
+  if (d.avatar_url !== undefined) {
+    const normalizedAvatarUrl = d.avatar_url || null;
+    if (!isValidDogAvatarUrl(normalizedAvatarUrl)) {
+      return NextResponse.json(
+        { error: "Avatar không nằm trong bộ sưu tập hợp lệ" },
+        { status: 400 }
+      );
+    }
+    db.prepare("UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?").run(
+      normalizedAvatarUrl,
+      now,
+      userId
+    );
+    const memberTrips = db
+      .prepare("SELECT trip_id FROM trip_members WHERE user_id = ?")
+      .all(userId) as Array<{ trip_id: string }>;
+    for (const row of memberTrips) {
+      emitTripUpdate(row.trip_id, "member_updated");
+    }
   }
 
   if (d.password !== undefined) {
@@ -139,6 +161,10 @@ export async function DELETE(
     userId
   );
   db.prepare("UPDATE expenses SET created_by = ? WHERE created_by = ?").run(
+    auth.user.id,
+    userId
+  );
+  db.prepare("UPDATE fund_contributions SET created_by = ? WHERE created_by = ?").run(
     auth.user.id,
     userId
   );

@@ -66,7 +66,7 @@ export function LoginForm({ nextPath = "/" }: { nextPath?: string }) {
           placeholder="VD: admin"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          className="w-full rounded-xl border border-bamboo-200 bg-white px-4 py-3 text-bamboo-950 placeholder:text-bamboo-500 outline-none transition focus:border-bamboo-800 focus:ring-2 focus:ring-bamboo-800/15"
+          className="w-full rounded-none px-4 py-3 text-bamboo-950 placeholder:text-bamboo-500"
         />
       </div>
 
@@ -86,13 +86,13 @@ export function LoginForm({ nextPath = "/" }: { nextPath?: string }) {
             placeholder="Nhập mật khẩu..."
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-xl border border-bamboo-200 bg-white pl-4 pr-12 py-3 text-bamboo-950 placeholder:text-bamboo-500 outline-none transition focus:border-bamboo-800 focus:ring-2 focus:ring-bamboo-800/15"
+            className="w-full rounded-none pl-4 pr-12 py-3 text-bamboo-950 placeholder:text-bamboo-500"
           />
           <button
             type="button"
             onClick={() => setShowPass((v) => !v)}
             aria-label={showPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-            className="absolute right-2 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-xl text-bamboo-600 hover:bg-bamboo-100 cursor-pointer"
+            className="absolute right-2 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-none text-bamboo-600 hover:bg-bamboo-100 cursor-pointer"
           >
             {showPass ? (
               <EyeOff className="h-4 w-4" />

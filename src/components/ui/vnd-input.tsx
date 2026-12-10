@@ -14,8 +14,7 @@ interface VndInputProps {
 }
 
 /**
- * Ô nhập tiền VNĐ tự động phân tách hàng ngàn bằng dấu phẩy (VD: 1,000 · 5,000,000)
- * Dùng inputMode="numeric" để điện thoại mở bàn phím số và tabular-nums cho số thẳng hàng.
+ * Ô nhập tiền VNĐ chuẩn pixel-slot tự động phân tách hàng ngàn bằng dấu phẩy (VD: 1,000 · 5,000,000)
  */
 export function VndInput({
   value,
@@ -47,11 +46,11 @@ export function VndInput({
         value={displayValue}
         onChange={handleChange}
         className={cn(
-          "w-full rounded-xl border border-bamboo-200 bg-white pl-4 pr-10 py-3 tabular-nums text-bamboo-950 placeholder:text-bamboo-500 outline-none transition focus:border-bamboo-800 focus:ring-2 focus:ring-bamboo-800/15 disabled:bg-bamboo-100/60",
+          "w-full rounded-none border-2 border-[#241d18] bg-[#fffdf7] pl-3.5 pr-11 py-3 tabular-nums font-bold text-bamboo-950 placeholder:text-bamboo-500 shadow-[inset_2px_2px_0_#e4dac6] outline-none transition focus:border-[#b94e2a] disabled:bg-bamboo-100/60",
           className
         )}
       />
-      <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-bamboo-500">
+      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 border border-[#241d18] bg-[#e7decb] px-1.5 py-0.5 font-pixel text-base leading-none text-bamboo-950">
         đ
       </span>
     </div>

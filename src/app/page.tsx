@@ -11,7 +11,52 @@ export default async function HomePage() {
   }
 
   const db = getDb();
-  let trips: Array<{ role: TripRole; joined_at: string; trip: Trip }> = [];
+  let trips: Array<{
+    role: TripRole;
+    joined_at: string;
+    trip: Trip;
+    members: Array<{
+      id: string;
+      display_name: string;
+      username: string;
+      avatar_url: string | null;
+    }>;
+  }> = [];
+
+  const memberRows = db
+    .prepare(
+      `SELECT tm.trip_id, u.id, u.display_name, u.username, u.avatar_url
+       FROM trip_members tm
+       JOIN users u ON u.id = tm.user_id
+       ORDER BY tm.joined_at ASC`
+    )
+    .all() as Array<{
+    trip_id: string;
+    id: string;
+    display_name: string;
+    username: string;
+    avatar_url: string | null;
+  }>;
+
+  const membersByTripId = new Map<
+    string,
+    Array<{
+      id: string;
+      display_name: string;
+      username: string;
+      avatar_url: string | null;
+    }>
+  >();
+  for (const row of memberRows) {
+    const list = membersByTripId.get(row.trip_id) ?? [];
+    list.push({
+      id: row.id,
+      display_name: row.display_name,
+      username: row.username,
+      avatar_url: row.avatar_url ?? null,
+    });
+    membersByTripId.set(row.trip_id, list);
+  }
 
   if (user.system_role === "admin") {
     const rows = db
@@ -21,6 +66,7 @@ export default async function HomePage() {
     trips = rows.map((trip) => ({
       role: "owner" as TripRole,
       joined_at: trip.created_at,
+      members: membersByTripId.get(trip.id) ?? [],
       trip: {
         ...trip,
         thumbnail: trip.thumbnail ?? null,
@@ -43,6 +89,7 @@ export default async function HomePage() {
     trips = rows.map((r) => ({
       role: r.role,
       joined_at: r.joined_at,
+      members: membersByTripId.get(r.id) ?? [],
       trip: {
         id: r.id,
         name: r.name,

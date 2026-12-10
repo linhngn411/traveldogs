@@ -38,13 +38,13 @@ export default function OfflinePage() {
 
   return (
     <main className="mx-auto flex min-h-[100dvh] w-full max-w-lg flex-col px-4 py-8 pt-safe pb-safe space-y-5">
-      <div className="rounded-[28px] border border-bamboo-200/80 bg-white p-6 shadow-md space-y-4 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-3xl bg-amber-100 text-amber-800">
+      <div className="pixel-panel p-6 space-y-4 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-none border-2 border-[#241d18] bg-amber-100 text-amber-800 shadow-[3px_3px_0_#241d18]">
           <WifiOff className="h-7 w-7" />
         </div>
 
         <div className="space-y-1.5">
-          <h1 className="font-serif text-2xl font-bold text-bamboo-950">
+          <h1 className="font-pixel text-3xl text-bamboo-950">
             Đang ngoại tuyến
           </h1>
           <p className="text-xs text-bamboo-700 leading-relaxed">
@@ -81,7 +81,7 @@ export default function OfflinePage() {
             return (
               <div
                 key={snap.trip.id}
-                className="rounded-[24px] border border-bamboo-200 bg-white p-4 space-y-3 shadow-xs"
+                className="pixel-panel-sm p-4 space-y-3"
               >
                 <div>
                   <h3 className="flex items-center gap-2 text-base font-extrabold text-bamboo-950">
