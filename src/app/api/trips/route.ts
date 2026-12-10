@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
-import { getCurrentUser, requireAdmin } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/auth";
 import { getDb, type SqlValue } from "@/lib/db";
 import { createTripSchema } from "@/lib/validators";
 import type { Trip, TripRole } from "@/types/database";
@@ -14,18 +14,32 @@ export async function GET() {
   const db = await getDb();
 
   if (user.system_role === "admin") {
-    const rows = await db.queryAll<Trip>(
-      "SELECT * FROM trips ORDER BY created_at DESC"
+    const rows = await db.queryAll<
+      Trip & { member_role: TripRole | null; joined_at: string | null }
+    >(
+      `SELECT t.*, tm.role as member_role, tm.joined_at
+       FROM trips t
+       LEFT JOIN trip_members tm ON tm.trip_id = t.id AND tm.user_id = ?
+       ORDER BY t.created_at DESC`,
+      [user.id]
     );
 
     return NextResponse.json({
-      trips: rows.map((trip) => ({
-        role: "owner" as TripRole,
-        joined_at: trip.created_at,
+      trips: rows.map((r) => ({
+        role: (r.member_role ?? "viewer") as TripRole,
+        joined_at: r.joined_at ?? r.created_at,
         trip: {
-          ...trip,
-          thumbnail: trip.thumbnail ?? null,
-          budget_vnd: Number(trip.budget_vnd ?? 0),
+          id: r.id,
+          name: r.name,
+          emoji: r.emoji,
+          thumbnail: r.thumbnail ?? null,
+          description: r.description,
+          start_date: r.start_date,
+          end_date: r.end_date,
+          budget_vnd: Number(r.budget_vnd ?? 0),
+          created_by: r.created_by,
+          created_at: r.created_at,
+          updated_at: r.updated_at,
         },
       })),
     });
@@ -64,10 +78,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  // Chỉ Admin tạo Project du lịch mới để kiểm soát phân quyền theo Project
-  const auth = await requireAdmin();
-  if (auth.error || !auth.user) {
-    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  // Mọi tài khoản đã đăng nhập (cả user thường & admin) đều có thể tạo Project mới và làm Chủ Project
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
   }
 
   const body = await request.json().catch(() => null);
@@ -99,7 +113,7 @@ export async function POST(request: Request) {
         start_date || null,
         end_date || null,
         budget_vnd,
-        auth.user.id,
+        user.id,
         now,
         now,
       ],
@@ -107,7 +121,7 @@ export async function POST(request: Request) {
     {
       sql: `INSERT INTO trip_members (trip_id, user_id, role, joined_at)
             VALUES (?, ?, 'owner', ?)`,
-      args: [tripId, auth.user.id, now],
+      args: [tripId, user.id, now],
     },
   ];
 

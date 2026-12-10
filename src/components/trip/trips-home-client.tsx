@@ -180,26 +180,24 @@ export function TripsHomeClient({
 
           <div className="flex items-center gap-2">
             {isAdmin && (
-              <>
-                <Link
-                  href="/admin"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-none border-2 border-[#162920] bg-[#182d24] px-3 text-xs font-bold text-[#f2c068] shadow-[inset_2px_2px_0_#2b4a3d,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition"
-                >
-                  <Shield className="h-4 w-4" />
-                  <span className="hidden sm:inline">Phân quyền</span>
-                </Link>
-
-                <Button
-                  size="sm"
-                  variant="campfire"
-                  onClick={() => setOpenCreate(true)}
-                  className="hidden md:inline-flex"
-                >
-                  <Plus className="h-4 w-4" />
-                  Project mới
-                </Button>
-              </>
+              <Link
+                href="/admin"
+                className="inline-flex h-9 items-center gap-1.5 rounded-none border-2 border-[#162920] bg-[#182d24] px-3 text-xs font-bold text-[#f2c068] shadow-[inset_2px_2px_0_#2b4a3d,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition"
+              >
+                <Shield className="h-4 w-4" />
+                <span className="hidden sm:inline">Tài khoản</span>
+              </Link>
             )}
+
+            <Button
+              size="sm"
+              variant="campfire"
+              onClick={() => setOpenCreate(true)}
+              className="hidden md:inline-flex"
+            >
+              <Plus className="h-4 w-4" />
+              Project mới
+            </Button>
 
             <button
               type="button"
@@ -256,10 +254,10 @@ export function TripsHomeClient({
             <div className="flex flex-col justify-between gap-3 border-t-[3px] border-[#241d18] bg-[#fffdf7] px-5 py-4 md:flex-row md:items-center">
               <div>
                 <p className="font-pixel text-base uppercase tracking-wider text-[#2f5d73]">
-                  {isAdmin ? "★ Trại trưởng · Quản trị chuyến đi" : "★ Nhật ký chuyến đi của bạn"}
+                  {isAdmin ? "★ Quản trị viên · Xem tất cả chuyến đi" : "★ Nhật ký chuyến đi của bạn"}
                 </p>
                 <h1 className="font-pixel text-3xl leading-none text-bamboo-950 mt-0.5 sm:text-4xl">
-                  {isAdmin ? "Tất cả Project cắm trại & du lịch" : "Chuyến đi được cấp quyền"}
+                  {isAdmin ? "Tất cả Project cắm trại & du lịch" : "Project của bạn & đã tham gia"}
                 </h1>
               </div>
 
@@ -300,26 +298,20 @@ export function TripsHomeClient({
               />
               <div className="space-y-1.5">
                 <p className="font-pixel text-3xl text-bamboo-950">
-                  {isAdmin
-                    ? "Chưa có Project du lịch nào"
-                    : "Chưa được cấp quyền Project nào"}
+                  Chưa có Project du lịch nào
                 </p>
                 <p className="text-xs text-bamboo-600 max-w-sm mx-auto leading-relaxed">
-                  {isAdmin
-                    ? "Tạo Project du lịch đầu tiên rồi vào mục Phân quyền để cấp quyền truy cập cho từng tài khoản."
-                    : "Tài khoản của bạn chỉ xem được các Project được Admin cấp phép. Hãy nhắn Admin cấp quyền hoặc gửi link mời nhé."}
+                  Tạo Project du lịch đầu tiên để làm Chủ Project, lên lịch trình và mời bạn bè cùng tham gia nhé.
                 </p>
               </div>
-              {isAdmin && (
-                <Button
-                  variant="campfire"
-                  onClick={() => setOpenCreate(true)}
-                  className="mx-auto"
-                >
-                  <Plus className="h-4 w-4" />
-                  Tạo Project đầu tiên
-                </Button>
-              )}
+              <Button
+                variant="campfire"
+                onClick={() => setOpenCreate(true)}
+                className="mx-auto"
+              >
+                <Plus className="h-4 w-4" />
+                Tạo Project đầu tiên
+              </Button>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
@@ -427,29 +419,27 @@ export function TripsHomeClient({
         </section>
       </div>
 
-      {/* Nút tạo Project nổi — chỉ hiện cho Admin trên mobile */}
-      {isAdmin && (
-        <div className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-2xl px-4 pb-safe pointer-events-none md:hidden">
-          <div className="flex justify-end pb-3">
-            <Button
-              size="lg"
-              variant="campfire"
-              onClick={() => setOpenCreate(true)}
-              className="pointer-events-auto px-5"
-            >
-              <Plus className="h-5 w-5" />
-              Project mới
-            </Button>
-          </div>
+      {/* Nút tạo Project nổi trên mobile cho mọi tài khoản */}
+      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-2xl px-4 pb-safe pointer-events-none md:hidden">
+        <div className="flex justify-end pb-3">
+          <Button
+            size="lg"
+            variant="campfire"
+            onClick={() => setOpenCreate(true)}
+            className="pointer-events-auto px-5"
+          >
+            <Plus className="h-5 w-5" />
+            Project mới
+          </Button>
         </div>
-      )}
+      </div>
 
-      {/* Bottom Sheet / Modal tạo Project du lịch (Admin) */}
+      {/* Bottom Sheet / Modal tạo Project du lịch */}
       <BottomSheet
         open={openCreate}
         onOpenChange={setOpenCreate}
         title="Tạo Project du lịch mới"
-        description="Sau khi tạo, bạn có thể cấp quyền cho từng tài khoản trong trang Phân quyền."
+        description="Bạn sẽ trở thành Chủ Project và có thể mời, phân quyền hoặc gỡ bất kỳ thành viên nào trong nhóm."
       >
         <form onSubmit={handleCreateTrip} className="space-y-4">
           <div className="space-y-1.5">

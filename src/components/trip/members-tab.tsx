@@ -67,18 +67,19 @@ export function MembersTab({
   onRefresh,
 }: MembersTabProps) {
   const router = useRouter();
-  const isOwner = myRole === "owner" || mySystemRole === "admin";
+  const isOwner = myRole === "owner";
   const isAdmin = mySystemRole === "admin";
+  const isMember = members.some((m) => m.user_id === currentUserId);
 
   const [invites, setInvites] = useState<TripInvite[]>([]);
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [inviteRole, setInviteRole] = useState<"editor" | "viewer">("editor");
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
 
-  // Admin: gán nhanh tài khoản có sẵn vào Project này
-  const [allUsers, setAllUsers] = useState<SystemUserOption[]>([]);
+  // Owner / Admin: gán nhanh tài khoản có sẵn trong hệ thống (bao gồm cả Admin khác) vào Project này
+  const [availableUsers, setAvailableUsers] = useState<SystemUserOption[]>([]);
   const [pickUserId, setPickUserId] = useState("");
-  const [pickRole, setPickRole] = useState<TripRole>("editor");
+  const [pickRole, setPickRole] = useState<"editor" | "viewer">("editor");
   const [assigning, setAssigning] = useState(false);
 
   // Edit trip settings (tên, ngân sách, biểu tượng & thumbnail nền)
@@ -112,24 +113,30 @@ export function MembersTab({
     setInvites(data.invites ?? []);
   }
 
+  async function fetchAvailableUsers() {
+    if (!isOwner) return;
+    const res = await fetch(`/api/trips/${trip.id}/members`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data?.availableUsers)) {
+      setAvailableUsers(data.availableUsers);
+    }
+  }
+
   useEffect(() => {
     void fetchInvites();
-    if (isAdmin) {
-      fetch("/api/admin/users")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.users) setAllUsers(data.users);
-        })
-        .catch(() => {});
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trip.id, isAdmin]);
+  }, [trip.id, myRole]);
 
-  const unassignedUsers = allUsers.filter(
-    (u) =>
-      u.system_role !== "admin" &&
-      u.is_active &&
-      !members.some((m) => m.user_id === u.id)
+  useEffect(() => {
+    void fetchAvailableUsers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip.id, isOwner, members.length]);
+
+  const unassignedUsers = availableUsers.filter(
+    (u) => u.is_active && !members.some((m) => m.user_id === u.id)
   );
 
   async function handleAssignExistingUser(e: React.FormEvent) {
@@ -147,9 +154,10 @@ export function MembersTab({
         toast.error(data.error ?? "Không thể gán tài khoản");
         return;
       }
-      toast.success("Đã cấp quyền Project cho tài khoản!");
+      toast.success("Đã thêm tài khoản vào Project!");
       setPickUserId("");
       await onRefresh();
+      await fetchAvailableUsers();
     } finally {
       setAssigning(false);
     }
@@ -223,11 +231,16 @@ export function MembersTab({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user_id: userId, role }),
     });
+    const data = await res.json().catch(() => null);
     if (!res.ok) {
-      toast.error("Đổi quyền thất bại");
+      toast.error(data?.error ?? "Đổi quyền thất bại");
       return;
     }
-    toast.success("Đã cập nhật quyền thành viên");
+    toast.success(
+      role === "owner"
+        ? "Đã chuyển quyền Chủ Project!"
+        : "Đã cập nhật quyền thành viên"
+    );
     await onRefresh();
   }
 
@@ -313,21 +326,23 @@ export function MembersTab({
       <div className="space-y-4 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6 lg:space-y-0">
         {/* Cột phải trên Desktop: Phân quyền nhanh + Link mời/QR */}
         <div className="space-y-4 lg:col-span-5 lg:order-2">
-          {isAdmin && (
+          {isOwner && (
             <div className="pixel-panel bg-[#e7f1ea] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="h-4.5 w-4.5 text-[#2e5b45]" />
                   <h2 className="font-pixel text-2xl leading-none text-[#233d32]">
-                    Cấp quyền tài khoản (Admin)
+                    Thêm tài khoản có sẵn
                   </h2>
                 </div>
-                <Link
-                  href="/admin"
-                  className="text-xs font-bold text-[#233d32] hover:underline"
-                >
-                  Quản trị →
-                </Link>
+                {isAdmin && (
+                  <Link
+                    href="/admin"
+                    className="text-xs font-bold text-[#233d32] hover:underline"
+                  >
+                    Quản trị →
+                  </Link>
+                )}
               </div>
 
               {unassignedUsers.length > 0 ? (
@@ -337,14 +352,16 @@ export function MembersTab({
                 >
                   <PixelSelect
                     ariaLabel="Chọn tài khoản có sẵn"
-                    placeholder="-- Chọn tài khoản có sẵn --"
+                    placeholder="-- Chọn tài khoản trong hệ thống --"
                     value={pickUserId}
                     onValueChange={setPickUserId}
                     options={[
-                      { value: "", label: "-- Chọn tài khoản có sẵn --" },
+                      { value: "", label: "-- Chọn tài khoản trong hệ thống --" },
                       ...unassignedUsers.map((u) => ({
                         value: u.id,
-                        label: `${u.display_name} (@${u.username})`,
+                        label: `${u.display_name} (@${u.username})${
+                          u.system_role === "admin" ? " · Admin" : ""
+                        }`,
                       })),
                     ]}
                   />
@@ -354,11 +371,12 @@ export function MembersTab({
                         size="sm"
                         ariaLabel="Chọn quyền Project"
                         value={pickRole}
-                        onValueChange={(val) => setPickRole(val as TripRole)}
+                        onValueChange={(val) =>
+                          setPickRole(val as "editor" | "viewer")
+                        }
                         options={[
                           { value: "editor", label: "Quyền: Cộng tác" },
                           { value: "viewer", label: "Quyền: Chỉ xem" },
-                          { value: "owner", label: "Quyền: Chủ Project" },
                         ]}
                       />
                     </div>
@@ -366,18 +384,24 @@ export function MembersTab({
                       {assigning ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
-                        "Cấp quyền"
+                        "Thêm vào nhóm"
                       )}
                     </Button>
                   </div>
                 </form>
               ) : (
                 <p className="text-xs text-amber-900">
-                  Mọi tài khoản hiện có đều đã trong Project này. Vào{" "}
-                  <Link href="/admin" className="font-extrabold underline">
-                    Trang Quản trị
-                  </Link>{" "}
-                  để tạo thêm tài khoản mới.
+                  Mọi tài khoản hiện có đều đã trong Project này.
+                  {isAdmin && (
+                    <>
+                      {" "}
+                      Vào{" "}
+                      <Link href="/admin" className="font-extrabold underline">
+                        Trang Quản trị
+                      </Link>{" "}
+                      để tạo thêm tài khoản mới.
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -464,6 +488,19 @@ export function MembersTab({
 
         {/* Cột trái trên Desktop: Danh sách thành viên & Cài đặt Project */}
         <div className="space-y-4 lg:col-span-7 lg:order-1">
+          {isAdmin && !isMember && (
+            <div className="pixel-panel bg-[#e5f0f4] p-3.5 text-xs text-[#241d18]">
+              <p className="font-bold text-[#2f5d73]">
+                Chế độ xem toàn hệ thống (Admin)
+              </p>
+              <p className="mt-0.5 text-bamboo-700 leading-relaxed">
+                Bạn chưa tham gia Project này nên hiện đang xem ở chế độ{" "}
+                <strong>Chỉ xem</strong>. Chủ Project có thể thêm bạn vào nhóm nếu
+                muốn bạn cùng chỉnh sửa.
+              </p>
+            </div>
+          )}
+
           <div className="pixel-panel p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-pixel text-2xl leading-none text-bamboo-950">
@@ -476,13 +513,24 @@ export function MembersTab({
             </div>
 
             <div className="space-y-2.5">
-              {members.map((m) => {
+              {[...members]
+                .sort((a, b) => {
+                  if (a.role === "owner" && b.role !== "owner") return -1;
+                  if (b.role === "owner" && a.role !== "owner") return 1;
+                  return 0;
+                })
+                .map((m) => {
                 const isMe = m.user_id === currentUserId;
                 const isSystemAdmin = m.profile?.system_role === "admin";
+                const isTripOwner = m.role === "owner";
                 return (
                   <div
                     key={m.user_id}
-                    className="pixel-slot flex items-center gap-3 p-3"
+                    className={`pixel-slot flex items-center gap-3 p-3 ${
+                      isTripOwner
+                        ? "bg-[#fbf1d6] border-[#6b442a] shadow-[inset_2px_2px_0_#fff9e8,2px_2px_0_#241d18]"
+                        : ""
+                    }`}
                   >
                     <UserDogAvatar
                       avatarUrl={m.profile?.avatar_url}
@@ -491,66 +539,83 @@ export function MembersTab({
                     />
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-extrabold text-bamboo-950">
-                        {m.profile?.display_name ?? "Thành viên"}
-                        {isMe && (
-                          <span className="ml-1 text-xs font-semibold text-bamboo-600">
-                            (Bạn)
-                          </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-sm font-extrabold text-bamboo-950">
+                          {m.profile?.display_name ?? "Thành viên"}
+                          {isMe && (
+                            <span className="ml-1 text-xs font-semibold text-bamboo-600">
+                              (Bạn)
+                            </span>
+                          )}
+                        </p>
+                        {isTripOwner && (
+                          <Badge className="bg-[#f2c068] text-[#241d18] border-[#241d18] text-[10px] font-extrabold px-1.5 py-0">
+                            ★ Chủ Project
+                          </Badge>
                         )}
-                      </p>
+                        {isSystemAdmin && (
+                          <Badge className="bg-sand-soft text-[#2e5b45] border-[#241d18] text-[10px] px-1.5 py-0">
+                            Admin
+                          </Badge>
+                        )}
+                      </div>
                       <p className="truncate text-xs font-mono text-bamboo-600">
                         @{m.profile?.username}
                       </p>
                     </div>
 
-                    {isSystemAdmin ? (
-                      <Badge className="bg-amber-100 text-amber-900 border-amber-200">
-                        Admin
-                      </Badge>
-                    ) : isOwner && !isMe ? (
+                    {isOwner && !isMe ? (
                       <div className="flex items-center gap-1.5">
                         <PixelSelect
                           size="sm"
                           align="right"
                           ariaLabel="Đổi quyền thành viên"
-                          className="w-[126px]"
+                          className="w-[140px]"
                           value={m.role}
-                          onValueChange={(val) =>
-                            handleChangeRole(m.user_id, val as TripRole)
-                          }
+                          onValueChange={(val) => {
+                            const nextRole = val as TripRole;
+                            if (nextRole === "owner") {
+                              setConfirmState({
+                                title: "Chuyển quyền Chủ Project?",
+                                description: `Mỗi Project chỉ có 1 Chủ Project duy nhất.\nChuyển quyền Chủ Project "${trip.name}" cho ${m.profile?.display_name ?? "thành viên"} (@${m.profile?.username ?? ""})?\nSau khi chuyển, bạn sẽ trở thành Cộng tác viên.`,
+                                confirmLabel: "Chuyển quyền Chủ",
+                                onConfirm: () =>
+                                  handleChangeRole(m.user_id, "owner"),
+                              });
+                              return;
+                            }
+                            void handleChangeRole(m.user_id, nextRole);
+                          }}
                           options={[
                             { value: "editor", label: "Cộng tác" },
                             { value: "viewer", label: "Chỉ xem" },
-                            { value: "owner", label: "Chủ Project" },
+                            { value: "owner", label: "Chuyển làm Chủ" },
                           ]}
                         />
                         <button
                           type="button"
                           onClick={() =>
                             setConfirmState({
-                              title: "Thu hồi quyền thành viên?",
+                              title: "Gỡ thành viên khỏi Project?",
                               description: `Gỡ ${m.profile?.display_name ?? "thành viên"} (@${m.profile?.username ?? ""}) khỏi Project "${trip.name}"?`,
-                              confirmLabel: "Thu hồi quyền",
+                              confirmLabel: "Gỡ khỏi nhóm",
                               onConfirm: () => handleRemoveMember(m.user_id, false),
                             })
                           }
-                          aria-label="Thu hồi quyền"
-                          className="flex h-9 w-9 items-center justify-center rounded-xl text-red-600 hover:bg-red-50 cursor-pointer"
+                          aria-label="Gỡ khỏi nhóm"
+                          className="flex h-9 w-9 items-center justify-center rounded-none border-2 border-transparent text-red-600 hover:border-[#241d18] hover:bg-red-50 cursor-pointer"
                         >
                           <UserMinus className="h-4 w-4" />
                         </button>
                       </div>
                     ) : (
                       <div className="flex items-center gap-1.5">
-                        <Badge className="bg-bamboo-100 text-bamboo-600 border-bamboo-200">
-                          {m.role === "owner"
-                            ? "Chủ Project"
-                            : m.role === "editor"
-                              ? "Cộng tác"
-                              : "Chỉ xem"}
-                        </Badge>
-                        {isMe && m.role !== "owner" && (
+                        {!isTripOwner && (
+                          <Badge className="bg-bamboo-100 text-bamboo-600 border-bamboo-200">
+                            {m.role === "editor" ? "Cộng tác" : "Chỉ xem"}
+                          </Badge>
+                        )}
+                        {isMe && !isTripOwner && (
                           <button
                             type="button"
                             onClick={() =>
@@ -561,7 +626,7 @@ export function MembersTab({
                                 onConfirm: () => handleRemoveMember(m.user_id, true),
                               })
                             }
-                            className="rounded-xl px-2 py-1 text-xs font-bold text-red-600 hover:bg-red-50 cursor-pointer"
+                            className="rounded-none border-2 border-transparent px-2 py-1 text-xs font-bold text-red-600 hover:border-[#241d18] hover:bg-red-50 cursor-pointer"
                           >
                             Rời
                           </button>
