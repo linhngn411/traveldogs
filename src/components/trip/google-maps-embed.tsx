@@ -27,8 +27,10 @@ import {
 import {
   buildGoogleMapsDirectionsEmbedUrl,
   buildGoogleMapsEmbedUrl,
+  buildGoogleMapsExternalUrl,
   buildGoogleMapsMultiStopEmbedUrl,
   buildGoogleMapsMultiStopExternalUrl,
+  extractGoogleMapsCid,
   type GoogleDirectionMode,
   type GoogleMapLayer,
 } from "@/lib/google-maps-url";
@@ -69,6 +71,7 @@ export interface MultiStopRouteState {
 interface GoogleMapsEmbedProps {
   query?: string;
   cid?: string;
+  googleMapsUri?: string | null;
   lat: number;
   lng: number;
   label?: string;
@@ -110,6 +113,7 @@ interface GoogleMapsEmbedProps {
 export function GoogleMapsEmbed({
   query,
   cid,
+  googleMapsUri,
   lat,
   lng,
   label,
@@ -147,6 +151,9 @@ export function GoogleMapsEmbed({
   const [multiStopExpanded, setMultiStopExpanded] = useState(true);
 
   const hasMultiStop = Boolean(multiStopRoute);
+  const effectiveCid =
+    cid?.trim() ||
+    (googleMapsUri ? extractGoogleMapsCid(googleMapsUri) ?? undefined : undefined);
 
   const embedSrc =
     hasMultiStop && multiStopRoute && multiStopRoute.stops.length >= 2
@@ -171,7 +178,7 @@ export function GoogleMapsEmbed({
             })
           : buildGoogleMapsEmbedUrl({
               query: query?.trim() || undefined,
-              cid: cid?.trim() || undefined,
+              cid: effectiveCid,
               lat,
               lng,
               zoom: query?.trim() ? 15 : 16,
@@ -185,11 +192,13 @@ export function GoogleMapsEmbed({
       )
     : directionRoute
       ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(directionRoute.originValue)}&destination=${encodeURIComponent(directionRoute.destinationValue)}`
-      : cid?.trim()
-        ? `https://www.google.com/maps?cid=${encodeURIComponent(cid.trim())}`
-        : query?.trim()
-          ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query.trim())}`
-          : `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+      : buildGoogleMapsExternalUrl({
+          googleMapsUri,
+          cid: effectiveCid,
+          query: query?.trim() || undefined,
+          lat,
+          lng,
+        });
 
   return (
     <div className="relative h-full w-full bg-bamboo-100/40">

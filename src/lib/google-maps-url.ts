@@ -31,6 +31,8 @@ export function isGoogleMapsUrl(input: string): boolean {
   return normalizeGoogleMapsUrl(input) !== null;
 }
 
+const COORD_PAIR_ONLY_RE = /^-?\d{1,2}(?:\.\d+)?,\s*-?\d{1,3}(?:\.\d+)?$/;
+
 export function extractGoogleMapsCid(input: string): string | null {
   const normalized = normalizeGoogleMapsUrl(input);
   if (!normalized) return null;
@@ -41,8 +43,96 @@ export function extractGoogleMapsCid(input: string): string | null {
   } catch {
     // ignore
   }
-  const match = input.match(/[?&]cid=(\d{5,30})/);
-  return match ? match[1] : null;
+  const match = normalized.match(/[?&]cid=(\d{5,30})/);
+  if (match) return match[1];
+
+  // Trích xuất CID từ Feature ID (!1s0x<cell>:0x<cid_hex> hoặc ftid=0x<cell>:0x<cid_hex>)
+  // trong các đường dẫn /maps/place/.../data=...
+  const ftidMatch = normalized.match(
+    /(?:!1s|ftid=)0x[0-9a-f]+(?::|%3A)0x([0-9a-f]{4,16})(?![0-9a-f])/i
+  );
+  if (ftidMatch?.[1]) {
+    try {
+      const decimal = BigInt(`0x${ftidMatch[1]}`).toString(10);
+      if (/^\d{5,30}$/.test(decimal)) {
+        return decimal;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+/**
+ * Kiểm tra xem link Google Maps có phải chỉ là link tọa độ thuần (`?query=lat,lng`)
+ * thay vì link địa điểm thật (`/maps/place/...`, `?cid=...`, `maps.app.goo.gl/...`).
+ */
+export function isCoordinateOnlyGoogleMapsUrl(input: string): boolean {
+  const normalized = normalizeGoogleMapsUrl(input);
+  if (!normalized) return false;
+  if (extractGoogleMapsCid(normalized)) return false;
+  try {
+    const u = new URL(normalized);
+    if (u.searchParams.get("query_place_id")) return false;
+    const path = u.pathname;
+    if (path.startsWith("/maps/search")) {
+      const q = (
+        u.searchParams.get("query") ??
+        u.searchParams.get("q") ??
+        ""
+      ).trim();
+      return !q || COORD_PAIR_ONLY_RE.test(q);
+    }
+    if (path === "/maps" || path === "/maps/") {
+      const q = (
+        u.searchParams.get("q") ??
+        u.searchParams.get("query") ??
+        ""
+      ).trim();
+      return Boolean(q) && COORD_PAIR_ONLY_RE.test(q);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Tạo link "Mở Maps" ưu tiên giữ nguyên link địa điểm Google Maps đã lưu
+ * (`/maps/place/...`, `?cid=...`, `maps.app.goo.gl/...`) thay vì hạ cấp về tọa độ thuần.
+ */
+export function buildGoogleMapsExternalUrl(options: {
+  googleMapsUri?: string | null;
+  cid?: string | null;
+  query?: string | null;
+  lat?: number;
+  lng?: number;
+}): string {
+  const { googleMapsUri, cid, query, lat, lng } = options;
+
+  const normalizedUri = googleMapsUri
+    ? normalizeGoogleMapsUrl(googleMapsUri)
+    : null;
+  if (normalizedUri && !isCoordinateOnlyGoogleMapsUrl(normalizedUri)) {
+    return normalizedUri;
+  }
+
+  const effectiveCid =
+    cid?.trim() || (normalizedUri ? extractGoogleMapsCid(normalizedUri) : null);
+  if (effectiveCid && /^\d{5,30}$/.test(effectiveCid)) {
+    return `https://www.google.com/maps?cid=${encodeURIComponent(effectiveCid)}`;
+  }
+
+  if (query && query.trim()) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query.trim())}`;
+  }
+
+  if (typeof lat === "number" && typeof lng === "number") {
+    return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  }
+
+  return "https://www.google.com/maps";
 }
 
 export function extractPlaceNameFromGoogleMapsUrl(input: string): string | null {

@@ -355,18 +355,18 @@ export async function POST(request: Request) {
   let address = "";
   let description = "";
 
-  // 1. Nếu có CID (?cid=...), ưu tiên gọi endpoint output=embed của chính CID đó
-  //    để lấy tọa độ, tên quán & địa chỉ thật (tránh bốc nhầm vị trí IP của người dùng!)
-  if (cid) {
+  // 1. Nếu có CID (?cid=... hoặc trích từ !1s0x...:0x...), ưu tiên gọi endpoint output=embed
+  //    của chính CID đó để bổ sung tọa độ, tên quán & địa chỉ thật (tránh bốc nhầm vị trí IP!)
+  if (cid && (!coords || !name || !address)) {
     const embedRes = await fetchHtml(
       `https://maps.google.com/maps?cid=${cid}&hl=vi&output=embed`,
       4500
     );
     if (embedRes.ok && embedRes.html) {
       const fromEmbed = parseGoogleEmbedHtml(embedRes.html);
-      if (fromEmbed.name) name = fromEmbed.name;
-      if (fromEmbed.address) address = fromEmbed.address;
-      if (fromEmbed.coords) coords = fromEmbed.coords;
+      if (!name && fromEmbed.name) name = fromEmbed.name;
+      if (!address && fromEmbed.address) address = fromEmbed.address;
+      if (!coords && fromEmbed.coords) coords = fromEmbed.coords;
     }
   }
 
@@ -435,6 +435,7 @@ export async function POST(request: Request) {
     `${placeName} ${description} ${address}`
   );
 
+  const hasCanonicalPlaceUrl = /\/maps\/place\//i.test(finalUrl);
   const place: GooglePlaceCandidate = {
     googlePlaceId: finalCid
       ? `gmaps-cid-${finalCid}`
@@ -446,9 +447,11 @@ export async function POST(request: Request) {
       (coords ? `${resolvedLat}, ${resolvedLng}` : "Chưa lấy được tọa độ tự động"),
     lat: resolvedLat,
     lng: resolvedLng,
-    googleMapsUri: finalCid
-      ? `https://www.google.com/maps?cid=${finalCid}`
-      : finalUrl,
+    googleMapsUri: hasCanonicalPlaceUrl
+      ? finalUrl
+      : finalCid
+        ? `https://www.google.com/maps?cid=${finalCid}`
+        : finalUrl,
     category,
   };
 

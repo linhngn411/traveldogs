@@ -34,6 +34,7 @@ import {
 import {
   extractGoogleMapsCid,
   isGoogleMapsUrl,
+  normalizeGoogleMapsUrl,
   parseCoordsFromGoogleMapsInput,
   type GoogleDirectionMode,
 } from "@/lib/google-maps-url";
@@ -319,6 +320,56 @@ export function MapPlacesTab({
     activeMapPlace,
   ]);
 
+  const displayedSavedPlace = useMemo(() => {
+    if (pinnedCandidate || myLocation || activeEmbedQuery.trim()) return null;
+    if (activeMapPlace) return activeMapPlace;
+    if (selectedSaved) return selectedSaved;
+    if (focusPlaceId) {
+      const focused = places.find((p) => p.id === focusPlaceId);
+      if (focused) return focused;
+    }
+    return places[0] ?? null;
+  }, [
+    pinnedCandidate,
+    myLocation,
+    activeEmbedQuery,
+    activeMapPlace,
+    selectedSaved,
+    focusPlaceId,
+    places,
+  ]);
+
+  const displayedGoogleMapsUri = useMemo(() => {
+    if (pinnedCandidate) return pinnedCandidate.googleMapsUri ?? null;
+    if (myLocation || activeEmbedQuery.trim()) return null;
+    return displayedSavedPlace?.google_maps_uri ?? null;
+  }, [pinnedCandidate, myLocation, activeEmbedQuery, displayedSavedPlace]);
+
+  const displayedEmbedCid = useMemo(() => {
+    if (myLocation) return undefined;
+    if (pinnedCandidate) {
+      return (
+        activeEmbedCid ||
+        (pinnedCandidate.googleMapsUri
+          ? extractGoogleMapsCid(pinnedCandidate.googleMapsUri) ?? undefined
+          : undefined)
+      );
+    }
+    if (activeEmbedQuery.trim()) {
+      return activeEmbedCid || undefined;
+    }
+    if (displayedSavedPlace?.google_maps_uri) {
+      return extractGoogleMapsCid(displayedSavedPlace.google_maps_uri) ?? undefined;
+    }
+    return activeEmbedCid || undefined;
+  }, [
+    myLocation,
+    pinnedCandidate,
+    activeEmbedCid,
+    activeEmbedQuery,
+    displayedSavedPlace,
+  ]);
+
   // Chỉ truyền text query khi tìm tự do chưa có tọa độ; còn khi đã có tọa độ (gợi ý hoặc địa điểm đã lưu)
   // thì truyền undefined để Google Maps ghim chính xác `lat,lng` ở zoom 16, không bị zoom ra mức thế giới.
   const embedFreeTextQuery = useMemo(() => {
@@ -427,6 +478,7 @@ export function MapPlacesTab({
     setSelectedSaved(null);
     setActiveMapPlace(null);
     setActiveEmbedQuery("");
+    setActiveEmbedCid("");
     setDirectionRoute(null);
     setPinnedCandidate({
       googlePlaceId: `pin-${roundedLat}-${roundedLng}`,
@@ -474,6 +526,7 @@ export function MapPlacesTab({
         setPinnedCandidate(null);
         setActiveMapPlace(null);
         setActiveEmbedQuery("");
+        setActiveEmbedCid("");
         setViewMode("map");
         setLocatingMe(false);
         toast.success("Đã chuyển về vị trí hiện tại của bạn");
@@ -882,6 +935,9 @@ export function MapPlacesTab({
           if (!manualAddress.trim()) {
             setManualAddress(resolved.address);
           }
+          if (resolved.googleMapsUri) {
+            setManualMapsLink(resolved.googleMapsUri);
+          }
           setManualLat(String(resolved.lat));
           setManualLng(String(resolved.lng));
           setManualCategory(resolved.category);
@@ -928,6 +984,7 @@ export function MapPlacesTab({
           : `Đã lưu "${cleanName}" vào chuyến đi!`
       );
       setPinnedCandidate(null);
+      setActiveEmbedCid("");
       setActiveMapPlace(data.place);
       await onPlacesChange();
     } catch {
@@ -983,6 +1040,7 @@ export function MapPlacesTab({
           return;
         }
         setPinnedCandidate(null);
+        setActiveEmbedCid("");
         setActiveMapPlace(data.place);
         await onPlacesChange();
         onAddPlaceToItinerary(data.place);
@@ -1045,7 +1103,7 @@ export function MapPlacesTab({
           address: manualAddress.trim() || null,
           lat: latNum,
           lng: lngNum,
-          google_maps_uri: manualMapsLink.trim() || null,
+          google_maps_uri: normalizeGoogleMapsUrl(manualMapsLink) ?? null,
           category: manualCategory,
           note: manualNote.trim() || null,
         }),
@@ -1058,6 +1116,8 @@ export function MapPlacesTab({
       toast.success("Đã lưu địa điểm vào Project!");
       setOpenManual(false);
       setActiveEmbedQuery("");
+      setActiveEmbedCid("");
+      setPinnedCandidate(null);
       setActiveMapPlace(data.place);
       await onPlacesChange();
     } finally {
@@ -1177,6 +1237,7 @@ export function MapPlacesTab({
                   setPinnedCandidate(null);
                   setMyLocation(null);
                   setActiveEmbedQuery("");
+                  setActiveEmbedCid("");
                   setActiveMapPlace(place);
                   setSelectedSaved(place);
                 }}
@@ -1371,12 +1432,8 @@ export function MapPlacesTab({
     ) : mapEngine === "google-embed" ? (
       <GoogleMapsEmbed
         query={embedFreeTextQuery}
-        cid={
-          activeEmbedCid ||
-          (activeMapPlace?.google_maps_uri
-            ? extractGoogleMapsCid(activeMapPlace.google_maps_uri) ?? undefined
-            : undefined)
-        }
+        cid={displayedEmbedCid}
+        googleMapsUri={displayedGoogleMapsUri}
         lat={mapCenter.lat}
         lng={mapCenter.lng}
         label={
@@ -1521,6 +1578,7 @@ export function MapPlacesTab({
           setPinnedCandidate(null);
           setMyLocation(null);
           setActiveEmbedQuery("");
+          setActiveEmbedCid("");
           setDirectionRoute(null);
           setActiveMapPlace(place);
         }}
@@ -1640,6 +1698,7 @@ export function MapPlacesTab({
               onClick={() => {
                 setQuery("");
                 setActiveEmbedQuery("");
+                setActiveEmbedCid("");
                 setPinnedCandidate(null);
                 setSearchResults([]);
                 setShowResultsDropdown(false);

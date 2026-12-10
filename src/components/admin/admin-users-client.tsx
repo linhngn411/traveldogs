@@ -297,8 +297,8 @@ export function AdminUsersClient({
   return (
     <div className="min-h-[100dvh] w-full bg-transparent pb-24 lg:pb-12">
       <header className="sticky top-0 z-30 border-b-[3px] border-[#162920] bg-[#233d32] text-[#f6f1e3] pt-safe">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-2.5 px-3 py-2.5 sm:h-16 sm:gap-3 sm:px-6 sm:py-0 lg:px-8">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
             <Link
               href="/"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[2px_2px_0_#162920] hover:bg-[#2c4d3f] transition"
@@ -306,44 +306,56 @@ export function AdminUsersClient({
             >
               <ChevronLeft className="h-5 w-5" />
             </Link>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <ShieldCheck className="h-4.5 w-4.5 text-[#f2c068] shrink-0" />
-                <h1 className="truncate font-pixel text-2xl leading-none text-[#f6f1e3] lg:text-3xl">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start sm:items-center gap-1.5">
+                <ShieldCheck className="mt-0.5 sm:mt-0 h-4 w-4 sm:h-4.5 sm:w-4.5 text-[#f2c068] shrink-0" />
+                <h1 className="break-words font-pixel text-[21px] leading-[1.1] text-[#f6f1e3] sm:text-2xl sm:leading-none lg:text-3xl">
                   Quản trị Tài khoản &amp; Phân quyền
                 </h1>
               </div>
-              <p className="truncate text-[11px] text-[#b7cfc2] mt-0.5">
+              <p className="text-[11px] leading-snug text-[#b7cfc2] mt-0.5">
                 Mỗi tài khoản chỉ truy cập đúng Project du lịch được cấp phép
               </p>
             </div>
           </div>
 
-          <Button size="sm" variant="campfire" onClick={() => setOpenCreate(true)}>
+          <Button
+            size="sm"
+            variant="campfire"
+            onClick={() => setOpenCreate(true)}
+            aria-label="Tạo tài khoản"
+            className="shrink-0 h-10 w-10 px-0 sm:h-9 sm:w-auto sm:px-3"
+          >
             <UserPlus className="h-4 w-4" />
             <span className="hidden sm:inline">Tạo tài khoản</span>
           </Button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pt-5 space-y-5 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-6xl px-3 pt-4 space-y-5 sm:px-6 sm:pt-5 lg:px-8">
         {/* Thống kê nhanh */}
-        <div className="grid grid-cols-3 gap-3">
-          <div className="pixel-panel-sm p-3.5">
-            <p className="text-[11px] font-bold text-bamboo-600">Quản trị (Admin)</p>
-            <p className="font-pixel text-3xl leading-none text-[#2e5b45] mt-1 tabular-nums">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="pixel-panel-sm flex flex-col justify-between p-2.5 sm:p-3.5">
+            <p className="text-[11px] font-bold leading-tight text-bamboo-600">
+              Quản trị (Admin)
+            </p>
+            <p className="font-pixel text-3xl leading-none text-[#2e5b45] mt-1.5 tabular-nums">
               {adminUsersCount}
             </p>
           </div>
-          <div className="pixel-panel-sm p-3.5">
-            <p className="text-[11px] font-bold text-bamboo-600">Thành viên</p>
-            <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1 tabular-nums">
+          <div className="pixel-panel-sm flex flex-col justify-between p-2.5 sm:p-3.5">
+            <p className="text-[11px] font-bold leading-tight text-bamboo-600">
+              Thành viên
+            </p>
+            <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1.5 tabular-nums">
               {normalUsersCount}
             </p>
           </div>
-          <div className="pixel-panel-sm p-3.5">
-            <p className="text-[11px] font-bold text-bamboo-600">Project du lịch</p>
-            <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1 tabular-nums">
+          <div className="pixel-panel-sm flex flex-col justify-between p-2.5 sm:p-3.5">
+            <p className="text-[11px] font-bold leading-tight text-bamboo-600">
+              Project du lịch
+            </p>
+            <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1.5 tabular-nums">
               {trips.length}
             </p>
           </div>
@@ -370,8 +382,8 @@ export function AdminUsersClient({
                     !u.is_active && "bg-[#fdf1f0] opacity-85"
                   )}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between lg:flex-col xl:flex-row xl:items-start xl:justify-between">
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
                       <button
                         type="button"
                         onClick={() => setAvatarTargetUser(u)}
@@ -389,9 +401,9 @@ export function AdminUsersClient({
                           }
                         />
                       </button>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="truncate text-sm font-bold text-bamboo-950">
+                          <p className="break-words text-sm font-bold leading-snug text-bamboo-950">
                             {u.display_name}
                           </p>
                           {isAdmin && (
@@ -410,13 +422,13 @@ export function AdminUsersClient({
                             </Badge>
                           )}
                         </div>
-                        <p className="text-xs font-mono text-bamboo-600">
+                        <p className="mt-0.5 break-all text-xs font-mono text-bamboo-600">
                           @{u.username}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 border-t border-dashed border-bamboo-200 pt-2.5 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0 lg:justify-start lg:border-t lg:pt-2.5 xl:justify-end xl:border-t-0 xl:pt-0">
                       <button
                         type="button"
                         onClick={() => setAvatarTargetUser(u)}
@@ -433,12 +445,13 @@ export function AdminUsersClient({
                         {isAdmin ? "Sửa" : "Phân quyền"}
                       </Button>
                       {!isSelf && (
-                        <>
+                        <div className="ml-auto flex items-center gap-1 sm:ml-0 lg:ml-auto xl:ml-0">
                           <button
                             type="button"
                             onClick={() => handleToggleActive(u)}
                             title={u.is_active ? "Khóa tài khoản" : "Mở khóa"}
-                            className="flex h-9 w-9 items-center justify-center rounded-none border-2 border-transparent text-bamboo-700 hover:border-[#241d18] hover:bg-bamboo-100 cursor-pointer"
+                            aria-label={u.is_active ? "Khóa tài khoản" : "Mở khóa tài khoản"}
+                            className="flex h-9 w-9 items-center justify-center rounded-none border-2 border-[#cfc2a8] bg-[#fffdf7] text-bamboo-700 hover:border-[#241d18] hover:bg-bamboo-100 sm:border-transparent sm:bg-transparent lg:border-[#cfc2a8] lg:bg-[#fffdf7] xl:border-transparent xl:bg-transparent cursor-pointer"
                           >
                             {u.is_active ? (
                               <Lock className="h-4 w-4" />
@@ -450,11 +463,12 @@ export function AdminUsersClient({
                             type="button"
                             onClick={() => setConfirmDeleteUser(u)}
                             title="Xóa tài khoản"
-                            className="flex h-9 w-9 items-center justify-center rounded-none border-2 border-transparent text-red-600 hover:border-[#241d18] hover:bg-red-50 cursor-pointer"
+                            aria-label="Xóa tài khoản"
+                            className="flex h-9 w-9 items-center justify-center rounded-none border-2 border-[#e4b9b5] bg-[#fffdf7] text-red-600 hover:border-[#241d18] hover:bg-red-50 sm:border-transparent sm:bg-transparent lg:border-[#e4b9b5] lg:bg-[#fffdf7] xl:border-transparent xl:bg-transparent cursor-pointer"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
-                        </>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -478,7 +492,7 @@ export function AdminUsersClient({
                         {u.projects.map((p) => (
                           <Badge
                             key={p.trip_id}
-                            className="bg-bamboo-100 text-bamboo-600 border-bamboo-200"
+                            className="max-w-full whitespace-normal break-words bg-bamboo-100 text-bamboo-600 border-bamboo-200"
                           >
                             <TripIcon icon={p.trip_emoji} className="h-3 w-3 shrink-0 text-bamboo-600" />
                             <span>{p.trip_name}</span>
