@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireTripRole } from "@/lib/auth";
-import { getDb, toPlain } from "@/lib/db";
+import { getDb, toPlain, type SqlValue } from "@/lib/db";
 import { createFundContributionsSchema } from "@/lib/validators";
 import { emitTripUpdate } from "@/lib/realtime";
 
@@ -24,38 +24,50 @@ export async function POST(
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   const now = new Date().toISOString();
-  const insert = db.prepare(
-    `INSERT INTO fund_contributions (
-       id, trip_id, user_id, amount_vnd, note, contributed_at, created_by, created_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  );
 
-  const created: Array<Record<string, unknown>> = [];
-  for (const item of parsed.data.contributions) {
-    const userExists = db
-      .prepare("SELECT id FROM users WHERE id = ?")
-      .get(item.user_id);
-    if (!userExists) {
+  // Kiểm tra nhanh danh sách user tồn tại
+  const uniqueUserIds = Array.from(
+    new Set(parsed.data.contributions.map((c) => c.user_id))
+  );
+  const placeholders = uniqueUserIds.map(() => "?").join(", ");
+  const existingUsers = await db.queryAll<{ id: string }>(
+    `SELECT id FROM users WHERE id IN (${placeholders})`,
+    uniqueUserIds
+  );
+  const existingSet = new Set(existingUsers.map((u) => u.id));
+
+  for (const uid of uniqueUserIds) {
+    if (!existingSet.has(uid)) {
       return NextResponse.json(
         { error: "Có thành viên không tồn tại" },
         { status: 400 }
       );
     }
+  }
 
+  const created: Array<Record<string, unknown>> = [];
+  const statements: Array<{ sql: string; args: SqlValue[] }> = [];
+
+  for (const item of parsed.data.contributions) {
     const id = crypto.randomUUID();
     const contributedAt = item.contributed_at || now.slice(0, 10);
-    insert.run(
-      id,
-      tripId,
-      item.user_id,
-      item.amount_vnd,
-      item.note || null,
-      contributedAt,
-      auth.user.id,
-      now
-    );
+    statements.push({
+      sql: `INSERT INTO fund_contributions (
+              id, trip_id, user_id, amount_vnd, note, contributed_at, created_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        id,
+        tripId,
+        item.user_id,
+        item.amount_vnd,
+        item.note || null,
+        contributedAt,
+        auth.user.id,
+        now,
+      ],
+    });
 
     created.push({
       id,
@@ -69,7 +81,8 @@ export async function POST(
     });
   }
 
-  emitTripUpdate(tripId, "fund_updated");
+  await db.batch(statements);
+  await emitTripUpdate(tripId, "fund_updated");
   return NextResponse.json({ contributions: toPlain(created) }, { status: 201 });
 }
 
@@ -88,11 +101,12 @@ export async function DELETE(
     return NextResponse.json({ error: "Thiếu contributionId" }, { status: 400 });
   }
 
-  const db = getDb();
-  db.prepare(
-    "DELETE FROM fund_contributions WHERE id = ? AND trip_id = ?"
-  ).run(contributionId, tripId);
+  const db = await getDb();
+  await db.execute(
+    "DELETE FROM fund_contributions WHERE id = ? AND trip_id = ?",
+    [contributionId, tripId]
+  );
 
-  emitTripUpdate(tripId, "fund_updated");
+  await emitTripUpdate(tripId, "fund_updated");
   return NextResponse.json({ ok: true });
 }

@@ -1,6 +1,8 @@
 import { getCurrentUser } from "@/lib/auth";
 import { JoinInviteCard } from "@/components/trip/join-invite-card";
 
+export const dynamic = "force-dynamic";
+
 export default async function InvitePage({
   params,
 }: {

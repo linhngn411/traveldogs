@@ -46,32 +46,37 @@ export function mapUserRow(row: DbUserRow): Profile {
 function shouldUseSecureCookie(): boolean {
   if (process.env.COOKIE_SECURE === "true") return true;
   if (process.env.COOKIE_SECURE === "false") return false;
+  if (process.env.VERCEL === "1") return true;
   return Boolean(process.env.NEXT_PUBLIC_APP_URL?.startsWith("https://"));
 }
 
 export async function createSessionForUser(userId: string): Promise<void> {
-  const db = getDb();
+  const db = await getDb();
   const rawToken = generateRandomToken(32);
   const tokenHash = hashToken(rawToken);
   const expiresAt = new Date(
     Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000
   );
+  const nowIso = new Date().toISOString();
 
-  // Dọn các session đã hết hạn của user này
-  db.prepare(
-    "DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?"
-  ).run(userId, new Date().toISOString());
-
-  db.prepare(
-    `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(
-    crypto.randomUUID(),
-    userId,
-    tokenHash,
-    expiresAt.toISOString(),
-    new Date().toISOString()
-  );
+  // Dọn các session đã hết hạn và tạo session mới trong 1 batch
+  await db.batch([
+    {
+      sql: "DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?",
+      args: [userId, nowIso],
+    },
+    {
+      sql: `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+            VALUES (?, ?, ?, ?, ?)`,
+      args: [
+        crypto.randomUUID(),
+        userId,
+        tokenHash,
+        expiresAt.toISOString(),
+        nowIso,
+      ],
+    },
+  ]);
 
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, rawToken, {
@@ -87,10 +92,10 @@ export async function destroyCurrentSession(): Promise<void> {
   const cookieStore = await cookies();
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (rawToken) {
-    const db = getDb();
-    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(
-      hashToken(rawToken)
-    );
+    const db = await getDb();
+    await db.execute("DELETE FROM sessions WHERE token_hash = ?", [
+      hashToken(rawToken),
+    ]);
   }
   cookieStore.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
@@ -106,19 +111,18 @@ export async function getCurrentUser(): Promise<Profile | null> {
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!rawToken) return null;
 
-  const db = getDb();
+  const db = await getDb();
   const nowIso = new Date().toISOString();
-  const row = db
-    .prepare(
-      `SELECT u.id, u.username, u.display_name, u.system_role, u.is_active, u.avatar_url, u.created_at
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ?
-         AND s.expires_at > ?
-         AND u.is_active = 1
-       LIMIT 1`
-    )
-    .get(hashToken(rawToken), nowIso) as DbUserRow | undefined;
+  const row = await db.queryOne<DbUserRow>(
+    `SELECT u.id, u.username, u.display_name, u.system_role, u.is_active, u.avatar_url, u.created_at
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ?
+       AND s.expires_at > ?
+       AND u.is_active = 1
+     LIMIT 1`,
+    [hashToken(rawToken), nowIso]
+  );
 
   if (!row) return null;
   return mapUserRow(row);
@@ -158,10 +162,11 @@ export async function requireTripRole(
     };
   }
 
-  const db = getDb();
-  const tripExists = db
-    .prepare("SELECT id FROM trips WHERE id = ?")
-    .get(tripId) as { id: string } | undefined;
+  const db = await getDb();
+  const tripExists = await db.queryOne<{ id: string }>(
+    "SELECT id FROM trips WHERE id = ?",
+    [tripId]
+  );
 
   if (!tripExists) {
     return {
@@ -185,11 +190,10 @@ export async function requireTripRole(
     return { error: null, status: 200 as const, user, role: adminRole };
   }
 
-  const membership = db
-    .prepare(
-      "SELECT role FROM trip_members WHERE trip_id = ? AND user_id = ? LIMIT 1"
-    )
-    .get(tripId, user.id) as { role: string } | undefined;
+  const membership = await db.queryOne<{ role: string }>(
+    "SELECT role FROM trip_members WHERE trip_id = ? AND user_id = ? LIMIT 1",
+    [tripId, user.id]
+  );
 
   if (!membership) {
     return {
@@ -213,38 +217,85 @@ export async function requireTripRole(
   return { error: null, status: 200 as const, user, role };
 }
 
-export function loadTripWorkspaceData(
+export async function loadTripWorkspaceData(
   tripId: string,
   user: Profile,
   myRole: TripRole
-): TripWorkspaceData | null {
-  const db = getDb();
+): Promise<TripWorkspaceData | null> {
+  const db = await getDb();
 
-  const trip = db
-    .prepare("SELECT * FROM trips WHERE id = ?")
-    .get(tripId) as unknown as Trip | undefined;
+  const trip = await db.queryOne<Trip>("SELECT * FROM trips WHERE id = ?", [
+    tripId,
+  ]);
   if (!trip) return null;
 
-  const memberRows = db
-    .prepare(
+  // Tải song song toàn bộ bảng con của Project để tối ưu độ trễ khi nối Turso từ xa
+  const [
+    memberRows,
+    days,
+    rawItems,
+    places,
+    rawExpenses,
+    rawSplits,
+    rawContributions,
+    attachments,
+  ] = await Promise.all([
+    db.queryAll<{
+      trip_id: string;
+      user_id: string;
+      role: string;
+      joined_at: string;
+      username: string;
+      display_name: string;
+      system_role: string;
+      is_active: number;
+      avatar_url: string | null;
+    }>(
       `SELECT tm.trip_id, tm.user_id, tm.role, tm.joined_at,
               u.username, u.display_name, u.system_role, u.is_active, u.avatar_url
        FROM trip_members tm
        JOIN users u ON u.id = tm.user_id
        WHERE tm.trip_id = ?
-       ORDER BY tm.joined_at ASC`
-    )
-    .all(tripId) as Array<{
-    trip_id: string;
-    user_id: string;
-    role: string;
-    joined_at: string;
-    username: string;
-    display_name: string;
-    system_role: string;
-    is_active: number;
-    avatar_url: string | null;
-  }>;
+       ORDER BY tm.joined_at ASC`,
+      [tripId]
+    ),
+    db.queryAll<TripDay>(
+      "SELECT * FROM trip_days WHERE trip_id = ? ORDER BY day_index ASC",
+      [tripId]
+    ),
+    db.queryAll<Record<string, unknown>>(
+      "SELECT * FROM itinerary_items WHERE trip_id = ? ORDER BY sort_order ASC",
+      [tripId]
+    ),
+    db.queryAll<SavedPlace>(
+      "SELECT * FROM saved_places WHERE trip_id = ? ORDER BY created_at DESC",
+      [tripId]
+    ),
+    db.queryAll<Expense>(
+      "SELECT * FROM expenses WHERE trip_id = ? ORDER BY spent_at DESC",
+      [tripId]
+    ),
+    db.queryAll<{
+      expense_id: string;
+      user_id: string;
+      share_vnd: number;
+      is_settled: number;
+    }>(
+      `SELECT es.expense_id, es.user_id, es.share_vnd, es.is_settled
+       FROM expense_splits es
+       JOIN expenses e ON e.id = es.expense_id
+       WHERE e.trip_id = ?`,
+      [tripId]
+    ),
+    db.queryAll<FundContribution>(
+      "SELECT * FROM fund_contributions WHERE trip_id = ? ORDER BY contributed_at DESC, created_at DESC",
+      [tripId]
+    ),
+    db.queryAll<Attachment>(
+      "SELECT * FROM attachments WHERE trip_id = ? ORDER BY created_at DESC",
+      [tripId]
+    ),
+  ]);
 
   const members: TripMember[] = memberRows.map((r) => ({
     trip_id: r.trip_id,
@@ -261,46 +312,12 @@ export function loadTripWorkspaceData(
     },
   }));
 
-  const days = db
-    .prepare("SELECT * FROM trip_days WHERE trip_id = ? ORDER BY day_index ASC")
-    .all(tripId) as unknown as TripDay[];
-
-  const rawItems = db
-    .prepare(
-      "SELECT * FROM itinerary_items WHERE trip_id = ? ORDER BY sort_order ASC"
-    )
-    .all(tripId) as Array<Record<string, unknown>>;
-
   const items: ItineraryItem[] = rawItems.map((row) => ({
     ...(row as unknown as ItineraryItem),
     pre_book: Boolean(row.pre_book),
     estimated_cost_vnd: Number(row.estimated_cost_vnd ?? 0),
     sort_order: Number(row.sort_order ?? 0),
   }));
-
-  const places = db
-    .prepare(
-      "SELECT * FROM saved_places WHERE trip_id = ? ORDER BY created_at DESC"
-    )
-    .all(tripId) as unknown as SavedPlace[];
-
-  const rawExpenses = db
-    .prepare("SELECT * FROM expenses WHERE trip_id = ? ORDER BY spent_at DESC")
-    .all(tripId) as unknown as Expense[];
-
-  const rawSplits = db
-    .prepare(
-      `SELECT es.expense_id, es.user_id, es.share_vnd, es.is_settled
-       FROM expense_splits es
-       JOIN expenses e ON e.id = es.expense_id
-       WHERE e.trip_id = ?`
-    )
-    .all(tripId) as Array<{
-    expense_id: string;
-    user_id: string;
-    share_vnd: number;
-    is_settled: number;
-  }>;
 
   const splitsByExp = new Map<string, ExpenseSplit[]>();
   for (const s of rawSplits) {
@@ -321,27 +338,16 @@ export function loadTripWorkspaceData(
     splits: splitsByExp.get(e.id) ?? [],
   }));
 
-  const rawContributions = db
-    .prepare(
-      "SELECT * FROM fund_contributions WHERE trip_id = ? ORDER BY contributed_at DESC, created_at DESC"
-    )
-    .all(tripId) as unknown as FundContribution[];
-
   const fundContributions: FundContribution[] = rawContributions.map((c) => ({
     ...c,
     amount_vnd: Number(c.amount_vnd),
   }));
 
-  const attachments = db
-    .prepare(
-      "SELECT * FROM attachments WHERE trip_id = ? ORDER BY created_at DESC"
-    )
-    .all(tripId) as unknown as Attachment[];
-
   return toPlain({
     trip: {
       ...trip,
       budget_vnd: Number(trip.budget_vnd ?? 0),
+      sync_version: Number(trip.sync_version ?? 1),
     },
     myRole,
     mySystemRole: user.system_role,

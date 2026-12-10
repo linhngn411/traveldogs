@@ -33,20 +33,21 @@ export async function POST(
     return NextResponse.json({ error: "Dữ liệu không hợp lệ" }, { status: 400 });
   }
 
-  const db = getDb();
-  const userExists = db
-    .prepare("SELECT id FROM users WHERE id = ?")
-    .get(parsed.data.user_id);
+  const db = await getDb();
+  const userExists = await db.queryOne("SELECT id FROM users WHERE id = ?", [
+    parsed.data.user_id,
+  ]);
   if (!userExists) {
     return NextResponse.json({ error: "Tài khoản không tồn tại" }, { status: 404 });
   }
 
-  db.prepare(
+  await db.execute(
     `INSERT OR REPLACE INTO trip_members (trip_id, user_id, role, joined_at)
-     VALUES (?, ?, ?, ?)`
-  ).run(tripId, parsed.data.user_id, parsed.data.role, new Date().toISOString());
+     VALUES (?, ?, ?, ?)`,
+    [tripId, parsed.data.user_id, parsed.data.role, new Date().toISOString()]
+  );
 
-  emitTripUpdate(tripId, "member_added");
+  await emitTripUpdate(tripId, "member_added");
   return NextResponse.json({ ok: true }, { status: 201 });
 }
 
@@ -73,12 +74,13 @@ export async function PATCH(
     );
   }
 
-  const db = getDb();
-  db.prepare(
-    "UPDATE trip_members SET role = ? WHERE trip_id = ? AND user_id = ?"
-  ).run(parsed.data.role, tripId, parsed.data.user_id);
+  const db = await getDb();
+  await db.execute(
+    "UPDATE trip_members SET role = ? WHERE trip_id = ? AND user_id = ?",
+    [parsed.data.role, tripId, parsed.data.user_id]
+  );
 
-  emitTripUpdate(tripId, "member_role_updated");
+  await emitTripUpdate(tripId, "member_role_updated");
   return NextResponse.json({ ok: true });
 }
 
@@ -112,12 +114,12 @@ export async function DELETE(
     );
   }
 
-  const db = getDb();
-  db.prepare("DELETE FROM trip_members WHERE trip_id = ? AND user_id = ?").run(
-    tripId,
-    targetUserId
+  const db = await getDb();
+  await db.execute(
+    "DELETE FROM trip_members WHERE trip_id = ? AND user_id = ?",
+    [tripId, targetUserId]
   );
 
-  emitTripUpdate(tripId, "member_removed");
+  await emitTripUpdate(tripId, "member_removed");
   return NextResponse.json({ ok: true });
 }

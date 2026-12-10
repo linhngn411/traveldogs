@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireTripRole } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { deleteLocalAttachment, saveLocalAttachment } from "@/lib/storage";
+import { deleteAttachment, saveAttachment } from "@/lib/storage";
 import { emitTripUpdate } from "@/lib/realtime";
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -12,10 +12,10 @@ const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
 ]);
 
-const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+const MAX_FILE_SIZE = 4 * 1024 * 1024; // 4 MB (tương thích giới hạn body 4.5 MB của Vercel)
 
 /**
- * Trả danh sách tệp hóa đơn/hình ảnh cùng đường dẫn bảo mật cục bộ
+ * Trả danh sách tệp hóa đơn/hình ảnh cùng đường dẫn bảo mật
  * (`/api/trips/<tripId>/attachments/<id>` — bắt buộc kiểm tra session + quyền Project).
  */
 export async function GET(
@@ -28,10 +28,11 @@ export async function GET(
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const db = getDb();
-  const rows = db
-    .prepare("SELECT * FROM attachments WHERE trip_id = ? ORDER BY created_at DESC")
-    .all(tripId) as Array<Record<string, unknown>>;
+  const db = await getDb();
+  const rows = await db.queryAll<Record<string, unknown>>(
+    "SELECT * FROM attachments WHERE trip_id = ? ORDER BY created_at DESC",
+    [tripId]
+  );
 
   const attachments = rows.map((row) => ({
     ...row,
@@ -81,42 +82,50 @@ export async function POST(
 
   if (file.size > MAX_FILE_SIZE) {
     return NextResponse.json(
-      { error: "File quá lớn (tối đa 5 MB)" },
+      { error: "File quá lớn (tối đa 4 MB)" },
       { status: 400 }
     );
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const storagePath = saveLocalAttachment(tripId, file.type, buffer);
+  let storagePath: string;
+  try {
+    storagePath = await saveAttachment(tripId, file.type, buffer);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Không thể lưu tệp đính kèm";
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
 
-  const db = getDb();
+  const db = await getDb();
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO attachments (
        id, trip_id, expense_id, itinerary_item_id, kind, storage_path,
        mime_type, file_size, caption, uploaded_by, created_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    id,
-    tripId,
-    expenseId,
-    itemId,
-    kind,
-    storagePath,
-    file.type,
-    file.size,
-    caption,
-    auth.user.id,
-    now
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      tripId,
+      expenseId,
+      itemId,
+      kind,
+      storagePath,
+      file.type,
+      file.size,
+      caption,
+      auth.user.id,
+      now,
+    ]
   );
 
-  emitTripUpdate(tripId, "attachment_uploaded");
+  await emitTripUpdate(tripId, "attachment_uploaded");
 
-  const row = db
-    .prepare("SELECT * FROM attachments WHERE id = ?")
-    .get(id) as Record<string, unknown>;
+  const row = await db.queryOne<Record<string, unknown>>(
+    "SELECT * FROM attachments WHERE id = ?",
+    [id]
+  );
 
   return NextResponse.json(
     {
@@ -144,20 +153,21 @@ export async function DELETE(
     return NextResponse.json({ error: "Thiếu attachmentId" }, { status: 400 });
   }
 
-  const db = getDb();
-  const existing = db
-    .prepare("SELECT storage_path FROM attachments WHERE id = ? AND trip_id = ?")
-    .get(attachmentId, tripId) as { storage_path: string | null } | undefined;
-
-  if (existing?.storage_path) {
-    deleteLocalAttachment(existing.storage_path);
-  }
-
-  db.prepare("DELETE FROM attachments WHERE id = ? AND trip_id = ?").run(
-    attachmentId,
-    tripId
+  const db = await getDb();
+  const existing = await db.queryOne<{ storage_path: string | null }>(
+    "SELECT storage_path FROM attachments WHERE id = ? AND trip_id = ?",
+    [attachmentId, tripId]
   );
 
-  emitTripUpdate(tripId, "attachment_deleted");
+  if (existing?.storage_path) {
+    await deleteAttachment(existing.storage_path);
+  }
+
+  await db.execute("DELETE FROM attachments WHERE id = ? AND trip_id = ?", [
+    attachmentId,
+    tripId,
+  ]);
+
+  await emitTripUpdate(tripId, "attachment_deleted");
   return NextResponse.json({ ok: true });
 }

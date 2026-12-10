@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getDb, type SqlValue } from "@/lib/db";
 import { hashPassword } from "@/lib/crypto";
 import { adminUpdateUserSchema } from "@/lib/validators";
 import { isValidDogAvatarUrl } from "@/lib/dog-avatars";
@@ -25,10 +25,11 @@ export async function PATCH(
     );
   }
 
-  const db = getDb();
-  const target = db
-    .prepare("SELECT id, system_role FROM users WHERE id = ?")
-    .get(userId) as { id: string; system_role: string } | undefined;
+  const db = await getDb();
+  const target = await db.queryOne<{ id: string; system_role: string }>(
+    "SELECT id, system_role FROM users WHERE id = ?",
+    [userId]
+  );
 
   if (!target) {
     return NextResponse.json({ error: "Không tìm thấy tài khoản" }, { status: 404 });
@@ -45,10 +46,9 @@ export async function PATCH(
   }
 
   if (d.display_name !== undefined) {
-    db.prepare("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?").run(
-      d.display_name,
-      now,
-      userId
+    await db.execute(
+      "UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?",
+      [d.display_name, now, userId]
     );
   }
 
@@ -60,66 +60,84 @@ export async function PATCH(
         { status: 400 }
       );
     }
-    db.prepare("UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?").run(
-      normalizedAvatarUrl,
-      now,
-      userId
+    await db.execute(
+      "UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?",
+      [normalizedAvatarUrl, now, userId]
     );
-    const memberTrips = db
-      .prepare("SELECT trip_id FROM trip_members WHERE user_id = ?")
-      .all(userId) as Array<{ trip_id: string }>;
-    for (const row of memberTrips) {
-      emitTripUpdate(row.trip_id, "member_updated");
-    }
+    const memberTrips = await db.queryAll<{ trip_id: string }>(
+      "SELECT trip_id FROM trip_members WHERE user_id = ?",
+      [userId]
+    );
+    await Promise.all(
+      memberTrips.map((row) => emitTripUpdate(row.trip_id, "member_updated"))
+    );
   }
 
   if (d.password !== undefined) {
-    db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(
-      hashPassword(d.password),
-      now,
-      userId
+    await db.execute(
+      "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+      [hashPassword(d.password), now, userId]
     );
   }
 
   if (d.is_active !== undefined) {
-    db.prepare("UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?").run(
-      d.is_active ? 1 : 0,
-      now,
-      userId
-    );
+    const statements: Array<{ sql: string; args: SqlValue[] }> = [
+      {
+        sql: "UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?",
+        args: [d.is_active ? 1 : 0, now, userId],
+      },
+    ];
     if (!d.is_active) {
-      db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+      statements.push({
+        sql: "DELETE FROM sessions WHERE user_id = ?",
+        args: [userId],
+      });
     }
+    await db.batch(statements);
   }
 
   // Cập nhật danh sách Project được phép truy cập của tài khoản này
   if (d.projects !== undefined && target.system_role !== "admin") {
-    const previousTrips = db
-      .prepare("SELECT trip_id FROM trip_members WHERE user_id = ?")
-      .all(userId) as Array<{ trip_id: string }>;
-
-    const affected = new Set<string>(previousTrips.map((r) => r.trip_id));
-
-    db.prepare("DELETE FROM trip_members WHERE user_id = ?").run(userId);
-
-    const insertMember = db.prepare(
-      `INSERT INTO trip_members (trip_id, user_id, role, joined_at)
-       VALUES (?, ?, ?, ?)`
+    const previousTrips = await db.queryAll<{ trip_id: string }>(
+      "SELECT trip_id FROM trip_members WHERE user_id = ?",
+      [userId]
     );
 
-    for (const p of d.projects) {
-      const tripExists = db
-        .prepare("SELECT id FROM trips WHERE id = ?")
-        .get(p.trip_id);
-      if (tripExists) {
-        insertMember.run(p.trip_id, userId, p.role, now);
-        affected.add(p.trip_id);
+    const affected = new Set<string>(previousTrips.map((r) => r.trip_id));
+    const statements: Array<{ sql: string; args: SqlValue[] }> = [
+      {
+        sql: "DELETE FROM trip_members WHERE user_id = ?",
+        args: [userId],
+      },
+    ];
+
+    if (d.projects.length > 0) {
+      const tripIds = d.projects.map((p) => p.trip_id);
+      const placeholders = tripIds.map(() => "?").join(", ");
+      const existingTrips = await db.queryAll<{ id: string }>(
+        `SELECT id FROM trips WHERE id IN (${placeholders})`,
+        tripIds
+      );
+      const tripSet = new Set(existingTrips.map((t) => t.id));
+
+      for (const p of d.projects) {
+        if (tripSet.has(p.trip_id)) {
+          statements.push({
+            sql: `INSERT INTO trip_members (trip_id, user_id, role, joined_at)
+                  VALUES (?, ?, ?, ?)`,
+            args: [p.trip_id, userId, p.role, now],
+          });
+          affected.add(p.trip_id);
+        }
       }
     }
 
-    for (const tripId of affected) {
-      emitTripUpdate(tripId, "permissions_updated");
-    }
+    await db.batch(statements);
+    await Promise.all(
+      Array.from(affected).map((tripId) =>
+        emitTripUpdate(tripId, "permissions_updated")
+      )
+    );
   }
 
   return NextResponse.json({ ok: true });
@@ -135,10 +153,11 @@ export async function DELETE(
   }
 
   const { userId } = await context.params;
-  const db = getDb();
-  const target = db
-    .prepare("SELECT id, system_role FROM users WHERE id = ?")
-    .get(userId) as { id: string; system_role: string } | undefined;
+  const db = await getDb();
+  const target = await db.queryOne<{ id: string; system_role: string }>(
+    "SELECT id, system_role FROM users WHERE id = ?",
+    [userId]
+  );
 
   if (!target) {
     return NextResponse.json({ error: "Không tìm thấy tài khoản" }, { status: 404 });
@@ -151,33 +170,38 @@ export async function DELETE(
     );
   }
 
-  const memberTrips = db
-    .prepare("SELECT trip_id FROM trip_members WHERE user_id = ?")
-    .all(userId) as Array<{ trip_id: string }>;
+  const memberTrips = await db.queryAll<{ trip_id: string }>(
+    "SELECT trip_id FROM trip_members WHERE user_id = ?",
+    [userId]
+  );
 
   // Chuyển ownership các khoản chi / trip cũ (nếu có) về Admin trước khi xóa để không lỗi FK
-  db.prepare("UPDATE expenses SET paid_by = ? WHERE paid_by = ?").run(
-    auth.user.id,
-    userId
-  );
-  db.prepare("UPDATE expenses SET created_by = ? WHERE created_by = ?").run(
-    auth.user.id,
-    userId
-  );
-  db.prepare("UPDATE fund_contributions SET created_by = ? WHERE created_by = ?").run(
-    auth.user.id,
-    userId
-  );
-  db.prepare("UPDATE trips SET created_by = ? WHERE created_by = ?").run(
-    auth.user.id,
-    userId
-  );
+  await db.batch([
+    {
+      sql: "UPDATE expenses SET paid_by = ? WHERE paid_by = ?",
+      args: [auth.user.id, userId],
+    },
+    {
+      sql: "UPDATE expenses SET created_by = ? WHERE created_by = ?",
+      args: [auth.user.id, userId],
+    },
+    {
+      sql: "UPDATE fund_contributions SET created_by = ? WHERE created_by = ?",
+      args: [auth.user.id, userId],
+    },
+    {
+      sql: "UPDATE trips SET created_by = ? WHERE created_by = ?",
+      args: [auth.user.id, userId],
+    },
+    {
+      sql: "DELETE FROM users WHERE id = ?",
+      args: [userId],
+    },
+  ]);
 
-  db.prepare("DELETE FROM users WHERE id = ?").run(userId);
-
-  for (const row of memberTrips) {
-    emitTripUpdate(row.trip_id, "member_removed");
-  }
+  await Promise.all(
+    memberTrips.map((row) => emitTripUpdate(row.trip_id, "member_removed"))
+  );
 
   return NextResponse.json({ ok: true });
 }

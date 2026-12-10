@@ -28,26 +28,23 @@ export async function POST(request: Request) {
   }
 
   const username = parsed.data.username.trim().toLowerCase();
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT id, username, display_name, password_hash, system_role, is_active, avatar_url, created_at
-       FROM users
-       WHERE lower(username) = ?
-       LIMIT 1`
-    )
-    .get(username) as
-    | {
-        id: string;
-        username: string;
-        display_name: string;
-        password_hash: string;
-        system_role: string;
-        is_active: number;
-        avatar_url: string | null;
-        created_at: string;
-      }
-    | undefined;
+  const db = await getDb();
+  const row = await db.queryOne<{
+    id: string;
+    username: string;
+    display_name: string;
+    password_hash: string;
+    system_role: string;
+    is_active: number;
+    avatar_url: string | null;
+    created_at: string;
+  }>(
+    `SELECT id, username, display_name, password_hash, system_role, is_active, avatar_url, created_at
+     FROM users
+     WHERE lower(username) = ?
+     LIMIT 1`,
+    [username]
+  );
 
   if (!row || !verifyPassword(parsed.data.password, row.password_hash)) {
     return NextResponse.json(

@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getDb, type SqlValue } from "@/lib/db";
 import { hashPassword } from "@/lib/crypto";
 import { adminCreateUserSchema } from "@/lib/validators";
 import { isValidDogAvatarUrl } from "@/lib/dog-avatars";
@@ -13,45 +13,39 @@ export async function GET() {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const db = getDb();
-  const users = db
-    .prepare(
+  const db = await getDb();
+  const [users, memberships, trips] = await Promise.all([
+    db.queryAll<{
+      id: string;
+      username: string;
+      display_name: string;
+      system_role: string;
+      is_active: number;
+      avatar_url: string | null;
+      created_at: string;
+    }>(
       `SELECT id, username, display_name, system_role, is_active, avatar_url, created_at
        FROM users
        ORDER BY CASE WHEN system_role = 'admin' THEN 0 ELSE 1 END, created_at DESC`
-    )
-    .all() as Array<{
-    id: string;
-    username: string;
-    display_name: string;
-    system_role: string;
-    is_active: number;
-    avatar_url: string | null;
-    created_at: string;
-  }>;
-
-  const memberships = db
-    .prepare(
+    ),
+    db.queryAll<{
+      user_id: string;
+      trip_id: string;
+      role: string;
+      trip_name: string;
+      trip_emoji: string;
+    }>(
       `SELECT tm.user_id, tm.trip_id, tm.role, t.name as trip_name, t.emoji as trip_emoji
        FROM trip_members tm
        JOIN trips t ON t.id = tm.trip_id
        ORDER BY t.created_at DESC`
-    )
-    .all() as Array<{
-    user_id: string;
-    trip_id: string;
-    role: string;
-    trip_name: string;
-    trip_emoji: string;
-  }>;
-
-  const trips = db
-    .prepare(
+    ),
+    db.queryAll(
       `SELECT id, name, emoji, start_date, end_date, budget_vnd
        FROM trips
        ORDER BY created_at DESC`
-    )
-    .all();
+    ),
+  ]);
 
   const memByUser = new Map<
     string,
@@ -93,7 +87,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   const { username, display_name, password, avatar_url, projects } = parsed.data;
   const normalizedAvatarUrl = avatar_url || null;
   if (!isValidDogAvatarUrl(normalizedAvatarUrl)) {
@@ -103,9 +97,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const existing = db
-    .prepare("SELECT id FROM users WHERE lower(username) = ?")
-    .get(username.toLowerCase());
+  const existing = await db.queryOne(
+    "SELECT id FROM users WHERE lower(username) = ?",
+    [username.toLowerCase()]
+  );
   if (existing) {
     return NextResponse.json(
       { error: `Tên đăng nhập "${username}" đã tồn tại` },
@@ -116,33 +111,48 @@ export async function POST(request: Request) {
   const userId = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  db.prepare(
-    `INSERT INTO users (id, username, display_name, avatar_url, password_hash, system_role, is_active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'user', 1, ?, ?)`
-  ).run(
-    userId,
-    username.toLowerCase(),
-    display_name,
-    normalizedAvatarUrl,
-    hashPassword(password),
-    now,
-    now
-  );
+  const statements: Array<{ sql: string; args: SqlValue[] }> = [
+    {
+      sql: `INSERT INTO users (id, username, display_name, avatar_url, password_hash, system_role, is_active, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'user', 1, ?, ?)`,
+      args: [
+        userId,
+        username.toLowerCase(),
+        display_name,
+        normalizedAvatarUrl,
+        hashPassword(password),
+        now,
+        now,
+      ],
+    },
+  ];
 
-  const insertMember = db.prepare(
-    `INSERT OR REPLACE INTO trip_members (trip_id, user_id, role, joined_at)
-     VALUES (?, ?, ?, ?)`
-  );
+  const validTripIds: string[] = [];
+  if (projects.length > 0) {
+    const tripIds = projects.map((p) => p.trip_id);
+    const placeholders = tripIds.map(() => "?").join(", ");
+    const existingTrips = await db.queryAll<{ id: string }>(
+      `SELECT id FROM trips WHERE id IN (${placeholders})`,
+      tripIds
+    );
+    const tripSet = new Set(existingTrips.map((t) => t.id));
 
-  for (const p of projects) {
-    const tripExists = db
-      .prepare("SELECT id FROM trips WHERE id = ?")
-      .get(p.trip_id);
-    if (tripExists) {
-      insertMember.run(p.trip_id, userId, p.role, now);
-      emitTripUpdate(p.trip_id, "member_added");
+    for (const p of projects) {
+      if (tripSet.has(p.trip_id)) {
+        statements.push({
+          sql: `INSERT OR REPLACE INTO trip_members (trip_id, user_id, role, joined_at)
+                VALUES (?, ?, ?, ?)`,
+          args: [p.trip_id, userId, p.role, now],
+        });
+        validTripIds.push(p.trip_id);
+      }
     }
   }
+
+  await db.batch(statements);
+  await Promise.all(
+    validTripIds.map((tripId) => emitTripUpdate(tripId, "member_added"))
+  );
 
   return NextResponse.json(
     {

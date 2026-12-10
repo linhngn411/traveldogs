@@ -37,6 +37,7 @@ export interface Trip {
   start_date: string | null;
   end_date: string | null;
   budget_vnd: number;
+  sync_version?: number;
   created_by: string;
   created_at: string;
   updated_at: string;

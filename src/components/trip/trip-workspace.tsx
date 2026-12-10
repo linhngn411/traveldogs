@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import imageCompression from "browser-image-compression";
@@ -73,7 +73,8 @@ export function TripWorkspace({
     stops: RouteStop[];
   } | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [realtimeLive, setRealtimeLive] = useState(false);
+  const [realtimeLive, setRealtimeLive] = useState(true);
+  const syncVersionRef = useRef<number>(initialData.trip.sync_version ?? 1);
 
   // Quick Action FAB sheet
   const [openQuickMenu, setOpenQuickMenu] = useState(false);
@@ -216,6 +217,9 @@ export function TripWorkspace({
       });
       if (!res.ok) return;
       const fresh = (await res.json()) as TripWorkspaceData;
+      if (typeof fresh.trip.sync_version === "number") {
+        syncVersionRef.current = fresh.trip.sync_version;
+      }
       setData(fresh);
       if (fresh.days.length > 0) {
         setSelectedDayId((prev) =>
@@ -304,31 +308,67 @@ export function TripWorkspace({
     return () => window.removeEventListener("online", handleBackOnline);
   }, [refreshWorkspace]);
 
-  // Đồng bộ Realtime nội bộ qua Server-Sent Events (SSE — không phụ thuộc service ngoài)
+  // Đồng bộ tự động tối ưu cho Vercel Serverless (Smart Polling theo sync_version)
+  // Chỉ gọi endpoint siêu nhẹ khi tab đang hiển thị & chỉ tải lại toàn bộ workspace khi có thay đổi
   useEffect(() => {
     const tripId = data.trip.id;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+    let inFlight = false;
 
-    const es = new EventSource(`/api/trips/${tripId}/events`);
+    const checkVersion = async () => {
+      if (cancelled || inFlight) return;
+      if (document.visibilityState !== "visible") return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setRealtimeLive(false);
+        return;
+      }
 
-    es.addEventListener("connected", () => {
-      setRealtimeLive(true);
-    });
+      inFlight = true;
+      try {
+        const res = await fetch(`/api/trips/${tripId}/version`, {
+          cache: "no-store",
+        });
+        if (!res.ok) {
+          if (!cancelled) setRealtimeLive(false);
+          return;
+        }
+        const payload = (await res.json()) as { version?: number };
+        if (cancelled) return;
+        setRealtimeLive(true);
 
-    es.addEventListener("update", () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        void refreshWorkspace();
-      }, 250);
-    });
-
-    es.onerror = () => {
-      setRealtimeLive(false);
+        if (
+          typeof payload.version === "number" &&
+          payload.version !== syncVersionRef.current
+        ) {
+          syncVersionRef.current = payload.version;
+          await refreshWorkspace();
+        }
+      } catch {
+        if (!cancelled) setRealtimeLive(false);
+      } finally {
+        inFlight = false;
+      }
     };
 
+    void checkVersion();
+    const interval = setInterval(() => {
+      void checkVersion();
+    }, 5_000);
+
+    const handleResume = () => {
+      if (document.visibilityState === "visible") {
+        void checkVersion();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleResume);
+    window.addEventListener("focus", handleResume);
+
     return () => {
-      if (timer) clearTimeout(timer);
-      es.close();
+      cancelled = true;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleResume);
+      window.removeEventListener("focus", handleResume);
     };
   }, [data.trip.id, refreshWorkspace]);
 

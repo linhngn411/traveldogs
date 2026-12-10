@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hướng dẫn Setup &amp; Deploy TravelDogs lên Vercel</title>
+  <style>
+    :root {
+      --bg-canvas: #F3EDE0;
+      --bg-panel: #FFFDF7;
+      --bg-slot: #EFE7D6;
+      --bg-slot-deep: #E7DECB;
+      --ink: #241D18;
+      --ink-muted: #554B41;
+      --pine: #233D32;
+      --pine-dark: #162920;
+      --pine-light: #3A6150;
+      --cream: #F6F1E3;
+      --cream-muted: #B7CFC2;
+      --lantern: #F2C068;
+      --wood: #6B442A;
+      --wood-light: #916140;
+      --wood-dark: #472B19;
+      --campfire: #B94E2A;
+      --campfire-light: #DD724D;
+      --campfire-dark: #7D3117;
+      --lake: #2F5D73;
+      --lake-soft: #E5F0F4;
+      --moss: #2E5B45;
+      --moss-soft: #E7F1EA;
+      --warn-soft: #FBF1D6;
+      --danger: #9B2C2C;
+      --danger-soft: #F9E5E5;
+    }
+
+    * {
+      box-sizing: border-box;
+      border-radius: 0 !important;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--ink);
+      line-height: 1.6;
+      font-size: 15px;
+    }
+
+    /* Pixel-styled display typography without requiring external CDN */
+    .pixel-title {
+      font-family: "VT323", "Courier New", Consolas, monospace;
+      letter-spacing: 0.02em;
+      font-weight: 700;
+    }
+
+    /* Top Pine Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background-color: var(--pine);
+      border-bottom: 3px solid var(--pine-dark);
+      box-shadow: inset 0 2px 0 var(--pine-light), 0 4px 0 rgba(22, 41, 32, 0.25);
+      color: var(--cream);
+    }
+
+    .topbar-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      border: 2px solid var(--ink);
+      background-color: #F4EDDB;
+      box-shadow: 2px 2px 0 var(--pine-dark);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .brand-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      image-rendering: pixelated;
+    }
+
+    .brand-text h1 {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1.05;
+      color: var(--cream);
+      text-shadow: 2px 2px 0 var(--pine-dark);
+    }
+
+    .brand-text p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--cream-muted);
+    }
+
+    .progress-widget {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background-color: var(--pine-dark);
+      border: 2px solid #0F1C16;
+      padding: 8px 12px;
+      box-shadow: inset 2px 2px 0 #1C3128;
+    }
+
+    .progress-meta {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--lantern);
+      white-space: nowrap;
+    }
+
+    .progress-track {
+      width: 140px;
+      height: 14px;
+      background-color: #1A2C24;
+      border: 2px solid #0F1C16;
+      padding: 1px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background-color: var(--moss);
+      border-right: 2px solid #63B389;
+      transition: width 0.2s steps(10);
+    }
+
+    .btn-reset {
+      background-color: var(--wood);
+      color: var(--cream);
+      border: 2px solid var(--ink);
+      box-shadow: inset 2px 2px 0 var(--wood-light), inset -2px -2px 0 var(--wood-dark);
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-reset:hover {
+      background-color: var(--wood-light);
+    }
+
+    /* Main Layout */
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    @media (max-width: 880px) {
+      .container {
+        grid-template-columns: 1fr;
+      }
+      .sidebar {
+        position: static !important;
+      }
+    }
+
+    /* Pixel Panels */
+    .pixel-panel {
+      background-color: var(--bg-panel);
+      border: 3px solid var(--ink);
+      box-shadow: inset 2px 2px 0 #FFFFFF, inset -2px -2px 0 #DFD4BE, 4px 4px 0 var(--ink);
+    }
+
+    .pixel-slot {
+      background-color: var(--bg-slot);
+      border: 2px solid var(--ink);
+      box-shadow: inset 2px 2px 0 #D8CCB4;
+    }
+
+    /* Sidebar TOC */
+    .sidebar {
+      position: sticky;
+      top: 84px;
+      padding: 16px;
+    }
+
+    .sidebar-title {
+      margin: 0 0 10px;
+      font-size: 16px;
+      text-transform: uppercase;
+      color: var(--pine);
+      border-bottom: 2px solid var(--ink);
+      padding-bottom: 6px;
+    }
+
+    .toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .toc-list a {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-decoration: none;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 9px;
+      background-color: var(--bg-slot);
+      border: 2px solid var(--ink);
+      box-shadow: 2px 2px 0 var(--ink);
+    }
+
+    .toc-list a:hover {
+      background-color: var(--lantern);
+      transform: translate(-1px, -1px);
+      box-shadow: 3px 3px 0 var(--ink);
+    }
+
+    .toc-badge {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 1px 5px;
+      background-color: var(--pine);
+      color: var(--cream);
+      border: 1px solid var(--ink);
+    }
+
+    /* Content */
+    .content {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .hero {
+      padding: 22px 24px;
+    }
+
+    .hero-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 2px solid var(--ink);
+      box-shadow: 2px 2px 0 var(--ink);
+    }
+
+    .badge-moss { background-color: var(--moss-soft); color: var(--moss); }
+    .badge-lake { background-color: var(--lake-soft); color: var(--lake); }
+    .badge-campfire { background-color: var(--campfire); color: var(--cream); }
+    .badge-lantern { background-color: var(--lantern); color: var(--ink); }
+
+    /* Architecture Diagram */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    @media (max-width: 720px) {
+      .arch-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .arch-box {
+      padding: 12px;
+      border: 2px solid var(--ink);
+      background-color: var(--bg-slot);
+      box-shadow: 3px 3px 0 var(--ink);
+    }
+
+    .arch-box strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 4px;
+      color: var(--pine);
+    }
+
+    .arch-box span {
+      display: block;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    /* Step Card */
+    .step-card {
+      overflow: hidden;
+    }
+
+    .step-header {
+      background-color: var(--pine);
+      color: var(--cream);
+      border-bottom: 3px solid var(--ink);
+      box-shadow: inset 2px 2px 0 var(--pine-light);
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .step-header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .step-num {
+      background-color: var(--campfire);
+      color: var(--cream);
+      border: 2px solid var(--ink);
+      box-shadow: inset 2px 2px 0 var(--campfire-light), inset -2px -2px 0 var(--campfire-dark), 2px 2px 0 var(--pine-dark);
+      padding: 4px 10px;
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .step-header h2 {
+      margin: 0;
+      font-size: 20px;
+      line-height: 1.2;
+      color: var(--cream);
+      text-shadow: 2px 2px 0 var(--pine-dark);
+    }
+
+    .step-check-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background-color: var(--pine-dark);
+      border: 2px solid #0F1C16;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--lantern);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .step-check-label input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--lantern);
+      cursor: pointer;
+    }
+
+    .step-card.completed .step-header {
+      background-color: var(--moss);
+    }
+
+    .step-body {
+      padding: 20px 22px;
+    }
+
+    .step-body h3 {
+      margin: 18px 0 8px;
+      font-size: 15px;
+      color: var(--wood);
+      border-left: 4px solid var(--campfire);
+      padding-left: 8px;
+    }
+
+    .step-body h3:first-child {
+      margin-top: 0;
+    }
+
+    .step-body ol, .step-body ul {
+      margin: 8px 0 12px;
+      padding-left: 22px;
+    }
+
+    .step-body li {
+      margin-bottom: 6px;
+    }
+
+    /* Callouts */
+    .callout {
+      padding: 12px 14px;
+      border: 2px solid var(--ink);
+      box-shadow: 3px 3px 0 var(--ink);
+      margin: 14px 0;
+      font-size: 14px;
+    }
+
+    .callout-tip { background-color: var(--moss-soft); border-left: 6px solid var(--moss); }
+    .callout-info { background-color: var(--lake-soft); border-left: 6px solid var(--lake); }
+    .callout-warn { background-color: var(--warn-soft); border-left: 6px solid var(--campfire); }
+    .callout-danger { background-color: var(--danger-soft); border-left: 6px solid var(--danger); }
+
+    .callout strong {
+      display: inline-block;
+      margin-bottom: 2px;
+    }
+
+    /* Code blocks */
+    .code-wrap {
+      position: relative;
+      margin: 12px 0;
+      border: 2px solid var(--ink);
+      background-color: #1E1915;
+      color: #F6F1E3;
+      box-shadow: 3px 3px 0 var(--ink);
+    }
+
+    .code-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background-color: #2E2620;
+      border-bottom: 2px solid var(--ink);
+      font-size: 12px;
+      color: var(--lantern);
+      font-weight: 700;
+    }
+
+    .btn-copy {
+      background-color: var(--campfire);
+      color: var(--cream);
+      border: 2px solid var(--ink);
+      box-shadow: inset 2px 2px 0 var(--campfire-light), inset -2px -2px 0 var(--campfire-dark);
+      padding: 3px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-copy:hover {
+      background-color: var(--campfire-light);
+    }
+
+    .btn-copy.copied {
+      background-color: var(--moss);
+      box-shadow: inset 2px 2px 0 #488B6A, inset -2px -2px 0 #1B3B2B;
+    }
+
+    pre {
+      margin: 0;
+      padding: 14px;
+      overflow-x: auto;
+      font-family: "JetBrains Mono", Consolas, "Courier New", monospace;
+      font-size: 13px;
+      line-height: 1.55;
+      color: #F6F1E3;
+    }
+
+    code.inline {
+      background-color: var(--bg-slot);
+      border: 1px solid #C8BBA2;
+      padding: 1px 6px;
+      font-family: "JetBrains Mono", Consolas, "Courier New", monospace;
+      font-size: 13px;
+      color: var(--wood-dark);
+      font-weight: 700;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 12px 0;
+      border: 2px solid var(--ink);
+      box-shadow: 3px 3px 0 var(--ink);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background-color: var(--bg-panel);
+      font-size: 13.5px;
+    }
+
+    th {
+      background-color: var(--bg-slot-deep);
+      color: var(--ink);
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 2px solid var(--ink);
+      border-right: 1px solid #C8BBA2;
+      font-weight: 800;
+    }
+
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #D8CCB4;
+      border-right: 1px solid #E5DAC6;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .req-pill {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 800;
+      border: 1px solid var(--ink);
+      background-color: var(--campfire);
+      color: var(--cream);
+    }
+
+    .opt-pill {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid var(--ink);
+      background-color: var(--bg-slot);
+      color: var(--ink-muted);
+    }
+
+    .auto-pill {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 11px;
+      font-weight: 800;
+      border: 1px solid var(--ink);
+      background-color: var(--moss-soft);
+      color: var(--moss);
+    }
+
+    /* Troubleshooting Accordion */
+    details {
+      border: 2px solid var(--ink);
+      background-color: var(--bg-slot);
+      margin-bottom: 10px;
+      box-shadow: 2px 2px 0 var(--ink);
+    }
+
+    summary {
+      padding: 10px 14px;
+      font-weight: 700;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    summary::after {
+      content: "[+]";
+      font-family: monospace;
+      color: var(--campfire);
+      font-weight: 800;
+    }
+
+    details[open] summary::after {
+      content: "[-]";
+    }
+
+    details[open] summary {
+      border-bottom: 2px solid var(--ink);
+      background-color: var(--bg-slot-deep);
+    }
+
+    .details-body {
+      padding: 12px 14px;
+      background-color: var(--bg-panel);
+      font-size: 14px;
+    }
+
+    /* Verification Checklist */
+    .verify-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    @media (max-width: 640px) {
+      .verify-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .verify-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 10px 12px;
+      border: 2px solid var(--ink);
+      background-color: var(--bg-slot);
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+
+    .verify-item input {
+      margin-top: 3px;
+      width: 16px;
+      height: 16px;
+      accent-color: var(--moss);
+      flex-shrink: 0;
+    }
+
+    footer {
+      max-width: 1080px;
+      margin: 0 auto 32px;
+      padding: 0 20px;
+    }
+
+    .footer-box {
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- TOP PINE BAR -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">
+          <img src="./public/icons/icon-192.png" alt="TravelDogs" onerror="this.style.display='none';this.parentElement.innerHTML='<span class=pixel-title style=color:#241D18;font-size:20px>TD</span>'" />
+        </div>
+        <div class="brand-text">
+          <h1 class="pixel-title">TRAVELDOGS × VERCEL DEPLOY GUIDE</h1>
+          <p>Hướng dẫn từng bước setup Turso + Vercel Blob + Smart Polling (Miễn phí 100%)</p>
+        </div>
+      </div>
+
+      <div class="progress-widget">
+        <span class="progress-meta" id="progressText">TIẾN ĐỘ: 0 / 7 BƯỚC</span>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <button type="button" class="btn-reset" id="resetBtn" title="Đặt lại tiến độ">Đặt lại</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- SIDEBAR TOC -->
+    <aside class="sidebar pixel-panel">
+      <h2 class="sidebar-title pixel-title">Mục Lục Triển Khai</h2>
+      <ul class="toc-list">
+        <li><a href="#overview"><span>Tổng quan kiến trúc</span><span class="toc-badge">INFO</span></a></li>
+        <li><a href="#step-0"><span>Bước 0: Push code lên Git</span><span class="toc-badge">0</span></a></li>
+        <li><a href="#step-1"><span>Bước 1: Tạo DB Turso</span><span class="toc-badge">1</span></a></li>
+        <li><a href="#step-2"><span>Bước 2: Import lên Vercel</span><span class="toc-badge">2</span></a></li>
+        <li><a href="#step-3"><span>Bước 3: Bật Vercel Blob</span><span class="toc-badge">3</span></a></li>
+        <li><a href="#step-4"><span>Bước 4: Cấu hình Env Vars</span><span class="toc-badge">4</span></a></li>
+        <li><a href="#step-5"><span>Bước 5: Deploy &amp; Nghiệm thu</span><span class="toc-badge">5</span></a></li>
+        <li><a href="#step-6"><span>Bước 6: Domain &amp; Cài PWA</span><span class="toc-badge">6</span></a></li>
+        <li><a href="#troubleshooting"><span>Xử lý lỗi &amp; Bảo trì</span><span class="toc-badge">FAQ</span></a></li>
+      </ul>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <div class="content">
+
+      <!-- HERO / OVERVIEW -->
+      <section id="overview" class="pixel-panel hero">
+        <div class="hero-head">
+          <div>
+            <h2 class="pixel-title" style="margin:0; font-size:28px; color:var(--pine);">
+              Sẵn sàng Deploy TravelDogs lên Vercel!
+            </h2>
+            <p style="margin:6px 0 0; color:var(--ink-muted);">
+              Source code đã được nâng cấp hoàn chỉnh để vừa chạy <strong>Local 0-config</strong> trên máy bạn, vừa chạy <strong>Production trên Vercel Serverless</strong> mà không cần thẻ tín dụng.
+            </p>
+          </div>
+          <div class="badge-row">
+            <span class="badge badge-moss">Vercel Hobby Free</span>
+            <span class="badge badge-lake">Turso libSQL Free</span>
+            <span class="badge badge-lantern">Vercel Blob Free</span>
+            <span class="badge badge-campfire">Smart Polling</span>
+          </div>
+        </div>
+
+        <div class="arch-grid">
+          <div class="arch-box">
+            <strong>1. Git → Vercel</strong>
+            <span>Next.js 15 App Router tự build &amp; deploy mỗi lần bạn <code class="inline">git push</code>.</span>
+          </div>
+          <div class="arch-box">
+            <strong>2. Turso (SQLite Cloud)</strong>
+            <span>Dùng <code class="inline">@libsql/client/web</code> qua HTTP thuần, giữ nguyên 100% SQL SQLite &amp; tự migrate bảng.</span>
+          </div>
+          <div class="arch-box">
+            <strong>3. Vercel Blob Storage</strong>
+            <span>Lưu ảnh hóa đơn WebP bảo mật, chỉ mở qua API kiểm tra quyền Project.</span>
+          </div>
+          <div class="arch-box">
+            <strong>4. Smart Polling</strong>
+            <span>Kiểm tra <code class="inline">sync_version</code> 5 giây/lần khi tab mở &amp; tự đồng bộ khi quay lại tab.</span>
+          </div>
+        </div>
+
+        <div class="callout callout-info" style="margin-bottom:0;">
+          <strong>Chuẩn bị trước khi bắt đầu (khoảng 10–15 phút):</strong>
+          Tài khoản <strong>GitHub</strong> (đã đẩy repo <code class="inline">traveldogs</code>), dùng tài khoản GitHub đó để đăng nhập nhanh vào <strong>turso.tech</strong> và <strong>vercel.com</strong>.
+        </div>
+      </section>
+
+      <!-- STEP 0 -->
+      <article id="step-0" class="pixel-panel step-card" data-step="step-0">
+        <div class="step-header">
+          <div class="step-header-left">
+            <span class="step-num">BƯỚC 0</span>
+            <h2 class="pixel-title">Commit &amp; Push bản cập nhật Vercel lên Git</h2>
+          </div>
+          <label class="step-check-label">
+            <input type="checkbox" class="step-checkbox" data-key="step-0" />
+            <span>Đã hoàn thành</span>
+          </label>
+        </div>
+        <div class="step-body">
+          <p>Source code trong máy bạn vừa được cập nhật sang <strong>Turso + Vercel Blob + Smart Polling</strong>. Hãy kiểm tra và đẩy các thay đổi này lên Git trước khi import vào Vercel:</p>
+
+          <div class="code-wrap">
+            <div class="code-bar">
+              <span>Terminal (tại thư mục dự án traveldogs)</span>
+              <button type="button" class="btn-copy" data-copy>Copy</button>
+            </div>
+            <pre>git status
+git add .
+git commit -m "feat: migrate DB to Turso libSQL, receipts to Vercel Blob, and smart polling for Vercel"
+git push</pre>
+          </div>
+
+          <div class="callout callout-tip">
+            <strong>An toàn bảo mật:</strong> File <code class="inline">.env.local</code> và thư mục <code class="inline">.local-data/</code> đã nằm trong <code class="inline">.gitignore</code> nên không bị đẩy lên Git.
+          </div>
+        </div>
+      </article>
+
+      <!-- STEP 1 -->
+      <article id="step-1" class="pixel-panel step-card" data-step="step-1">
+        <div class="step-header">
+          <div class="step-header-left">
+            <span class="step-num">BƯỚC 1</span>
+            <h2 class="pixel-title">Tạo Database miễn phí trên Turso (libSQL)</h2>
+          </div>
+          <label class="step-check-label">
+            <input type="checkbox" class="step-checkbox" data-key="step-1" />
+            <span>Đã hoàn thành</span>
+          </label>
+        </div>
+        <div class="step-body">
+          <p>TravelDogs dùng <strong>Turso</strong> để lưu toàn bộ tài khoản, Project du lịch, lịch trình, địa điểm và chi tiêu. Bạn có thể tạo trực tiếp trên web (dễ nhất) hoặc qua CLI.</p>
+
+          <h3>Cách A: Tạo trực tiếp trên Web Dashboard (Khuyên dùng)</h3>
+          <ol>
+            <li>Truy cập <a href="https://turso.tech" target="_blank" rel="noopener"><strong>https://turso.tech</strong></a> → bấm <strong>Sign Up / Login with GitHub</strong>.</li>
+            <li>Ở màn hình Dashboard, chọn mục <strong>Databases</strong> → bấm <strong>Create Database</strong>.</li>
+            <li>Đặt tên database: <code class="inline">traveldogs</code>.</li>
+            <li>Ở phần <strong>Location / Group</strong>: chọn khu vực gần Việt Nam nhất là <strong>Singapore (<code class="inline">sin</code>)</strong> hoặc <strong>Tokyo (<code class="inline">nrt</code>)</strong> để tốc độ phản hồi nhanh nhất.</li>
+            <li>Bấm <strong>Create</strong> và chờ khoảng 3–5 giây.</li>
+            <li>Bấm vào database <code class="inline">traveldogs</code> vừa tạo → lấy 2 thông số:
+              <ul>
+                <li><strong>Database URL:</strong> bấm nút copy URL dạng <code class="inline">libsql://traveldogs-tenban.turso.io</code> → đây là giá trị cho <code class="inline">TURSO_DATABASE_URL</code>.</li>
+                <li><strong>Auth Token:</strong> bấm <strong>Create Token</strong> → chọn quyền <strong>Read &amp; Write</strong>, thời hạn <strong>No Expiration (Never)</strong> → bấm tạo và copy chuỗi <code class="inline">eyJhbGciOi...</code> → đây là giá trị cho <code class="inline">TURSO_AUTH_TOKEN</code>.</li>
+              </ul>
+            </li>
+          </ol>
+
+          <h3>Cách B: Tạo bằng Turso CLI (Nếu bạn thích gõ lệnh)</h3>
+          <div class="code-wrap">
+            <div class="code-bar">
+              <span>Linux / macOS Terminal</span>
+              <button type="button" class="btn-copy" data-copy>Copy</button>
+            </div>
+            <pre># Cài Turso CLI &amp; đăng nhập
+curl -sSfL https://get.tur.so/install.sh | bash
+turso auth login
+
+# Tạo database ở Singapore
+turso db create traveldogs --location sin
+
+# Lấy TURSO_DATABASE_URL
+turso db show traveldogs --url
+
+# Lấy TURSO_AUTH_TOKEN (không hết hạn)
+turso db tokens create traveldogs</pre>
+          </div>
+
+          <div class="callout callout-warn">
+            <strong>Không cần tạo bảng thủ công!</strong> Ngay khi app chạy request đầu tiên trên Vercel, <code class="inline">src/lib/db.ts</code> sẽ tự động tạo đủ 12 bảng SQLite, chỉ mục, tài khoản Admin và 1 Project mẫu <em>Chó đi Đà Lạt</em>.
+          </div>
+        </div>
+      </article>
+
+      <!-- STEP 2 -->
+      <article id="step-2" class="pixel-panel step-card" data-step="step-2">
+        <div class="step-header">
+          <div class="step-header-left">
+            <span class="step-num">BƯỚC 2</span>
+            <h2 class="pixel-title">Import dự án từ Git vào Vercel</h2>
+          </div>
+          <label class="step-check-label">
+            <input type="checkbox" class="step-checkbox" data-key="step-2" />
+            <span>Đã hoàn thành</span>
+          </label>
+        </div>
+        <div class="step-body">
+          <ol>
+            <li>Truy cập <a href="https://vercel.com" target="_blank" rel="noopener"><strong>https://vercel.com</strong></a> → đăng nhập bằng tài khoản GitHub của bạn.</li>
+            <li>Bấm <strong>Add New… → Project</strong>.</li>
+            <li>Tìm repository <code class="inline">traveldogs</code> và bấm <strong>Import</strong>.</li>
+            <li>Kiểm tra thông số cấu hình build (Vercel tự nhận sẵn):
+              <ul>
+                <li><strong>Framework Preset:</strong> <code class="inline">Next.js</code></li>
+                <li><strong>Root Directory:</strong> <code class="inline">./</code></li>
+                <li><strong>Build Command:</strong> mặc định (<code class="inline">next build</code>)</li>
+                <li><strong>Install Command:</strong> mặc định (<code class="inline">npm install</code>)</li>
+              </ul>
+            </li>
+            <li><strong>Chưa vội bấm Deploy</strong> — hoặc nếu bấm Deploy ngay cũng không sao (bạn sẽ thêm biến môi trường ở Bước 3 &amp; Bước 4 rồi Redeploy). Để gọn nhất, bạn có thể nhập luôn các biến ở <strong>Bước 4</strong> ngay trong mục <em>Environment Variables</em> của màn hình Import này!</li>
+          </ol>
+
+          <div class="callout callout-info">
+            <strong>Phiên bản Node.js:</strong> File <code class="inline">package.json</code> đã khai báo <code class="inline">"node": "&gt;=20.18.0"</code>. Sau khi tạo project, bạn vẫn nên kiểm tra <strong>Settings → Node.js Version</strong> chọn <strong>22.x</strong> (khớp với máy phát triển local).
+          </div>
+        </div>
+      </article>
+
+      <!-- STEP 3 -->
+      <article id="step-3" class="pixel-panel step-card" data-step="step-3">
+        <div class="step-header">
+          <div class="step-header-left">
+            <span class="step-num">BƯỚC 3</span>
+            <h2 class="pixel-title">Bật Vercel Blob để lưu ảnh hóa đơn</h2>
+          </div>
+          <label class="step-check-label">
+            <input type="checkbox" class="step-checkbox" data-key="step-3" />
+            <span>Đã hoàn thành</span>
+          </label>
+        </div>
+        <div class="step-body">
+          <p>Ảnh hóa đơn/chứng từ chụp trên điện thoại sẽ được nén sang WebP rồi đẩy lên <strong>Vercel Blob</strong> và chỉ cho xem qua endpoint xác thực quyền Project.</p>
+
+          <ol>
+            <li>Trong trang Project <code class="inline">traveldogs</code> trên Vercel Dashboard, bấm vào tab <strong>Storage</strong> trên thanh menu.</li>
+            <li>Bấm <strong>Create Database</strong> (hoặc <strong>Connect Store</strong>) → chọn <strong>Blob</strong>.</li>
+            <li>Đặt tên Store, VD: <code class="inline">traveldogs-receipts</code>.</li>
+            <li>Ở mục <strong>Access / Privacy</strong>: chọn <strong>Private</strong> *(khuyên dùng để hóa đơn của nhóm không bị công khai ra ngoài)*.</li>
+            <li>Bấm <strong>Create</strong> → chọn <strong>Connect to Project</strong> → chọn project <code class="inline">traveldogs</code> → tick cả <strong>Production</strong> và <strong>Preview</strong> → bấm <strong>Connect</strong>.</li>
+          </ol>
+
+          <div class="callout callout-tip">
+            <strong>Tự động cấu hình:</strong> Ngay sau khi Connect, Vercel tự tạo biến <code class="inline">BLOB_READ_WRITE_TOKEN</code> trong Environment Variables cho bạn. Ngoài ra, <code class="inline">src/lib/storage.ts</code> đã được lập trình thông minh để tự tương thích dù bạn chọn Private hay Public store.
+          </div>
+        </div>
+      </article>
+
+      <!-- STEP 4 -->
+      <article id="step-4" class="pixel-panel step-card" data-step="step-4">
+        <div class="step-header">
+          <div class="step-header-left">
+            <span class="step-num">BƯỚC 4</span>
+            <h2 class="pixel-title">Cấu hình Environment Variables trên Vercel</h2>
+          </div>
+          <label class="step-check-label">
+            <input type="checkbox" class="step-checkbox" data-key="step-4" />
+            <span>Đã hoàn thành</span>
+          </label>
+        </div>
+        <div class="step-body">
+          <p>Vào <strong>Project → Settings → Environment Variables</strong> và thêm đầy đủ các biến dưới đây (tick chọn cả <strong>Production</strong> và <strong>Preview</strong>):</p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:240px;">Tên biến (Key)</th>
+                  <th style="width:100px;">Trạng thái</th>
+                  <th>Giá trị mẫu &amp; Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code class="inline">TURSO_DATABASE_URL</code></td>
+                  <td><span class="req-pill">BẮT BUỘC</span></td>
+                  <td>URL lấy ở Bước 1, VD: <code class="inline">libsql://traveldogs-tenban.turso.io</code></td>
+                </tr>
+                <tr>
+                  <td><code class="inline">TURSO_AUTH_TOKEN</code></td>
+                  <td><span class="req-pill">BẮT BUỘC</span></td>
+                  <td>Token Read &amp; Write lấy ở Bước 1 (<code class="inline">eyJhbGciOi...</code>)</td>
+                </tr>
+                <tr>
+                  <td><code class="inline">BLOB_READ_WRITE_TOKEN</code></td>
+                  <td><span class="auto-pill">TỰ ĐỘNG</span></td>
+                  <td>Vercel tự điền khi bạn Connect Vercel Blob ở Bước 3 (không cần gõ tay)</td>
+                </tr>
+                <tr>
+                  <td><code class="inline">ADMIN_USERNAME</code></td>
+                  <td><span class="req-pill">BẮT BUỘC</span></td>
+                  <td>Tên đăng nhập tài khoản Admin duy nhất (VD: <code class="inline">admin</code>)</td>
+                </tr>
+                <tr>
+                  <td><code class="inline">ADMIN_PASSWORD</code></td>
+                  <td><span class="req-pill">BẮT BUỘC</span></td>
+                  <td><strong>Đặt mật khẩu mạnh!</strong> VD: <code class="inline">TravelDogs@2026!</code> (chỉ dùng lúc tạo DB lần đầu)</td>
+                </tr>
+                <tr>
+                  <td><code class="inline">ADMIN_DISPLAY_NAME</code></td>
+                  <td><span class="opt-pill">TÙY CHỌN</span></td>
+                  <td>Tên hiển thị của Admin, VD: <code class="inline">Admin TravelDogs</code></td>
+                </tr>
+                <tr>
+                  <td><code class="inline">NEXT_PUBLIC_APP_URL</code></td>
+                  <td><span class="req-pill">NÊN CÓ</span></td>
+                  <td>URL trang web sau khi deploy, VD: <code class="inline">https://traveldogs.vercel.app</code> (không có dấu <code class="inline">/</code> cuối). Dùng để sinh link mời &amp; mã QR chính xác.</td>
+                </tr>
+                <tr>
+                  <td><code class="inline">NEXT_PUBLIC_GOOGLE_MAPS_API_KEY</code><br /><code class="inline">GOOGLE_MAPS_SERVER_API_KEY</code></td>
+                  <td><span class="opt-pill">TÙY CHỌN</span></td>
+                  <td><strong>Có thể bỏ trống!</strong> App vẫn chạy tốt Google Maps nhúng + Bản đồ Leaflet chấm điểm + tìm địa điểm miễn phí.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Mẫu dán nhanh vào ô "Paste .env" của Vercel</h3>
+          <p>Trên giao diện Environment Variables của Vercel, bạn có thể dán nguyên khối sau vào ô <strong>Key</strong> — Vercel sẽ tự tách từng dòng thành từng biến:</p>
+
+          <div class="code-wrap">
+            <div class="code-bar">
+              <span>Vercel Environment Variables (thay giá trị thật của bạn)</span>
+              <button type="button" class="btn-copy" data-copy>Copy</button>
+            </div>
+            <pre>TURSO_DATABASE_URL=libsql://traveldogs-tenban.turso.io
+TURSO_AUTH_TOKEN=dan_token_turso_cua_ban_vao_day
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=DoiThanhMatKhauManh!2026
+ADMIN_DISPLAY_NAME=Admin TravelDogs
+NEXT_PUBLIC_APP_URL=https://ten-project-cua-ban.vercel.app</pre>
+          </div>
+        </div>
+      </article>
+
+      <!-- STEP 5 -->
+      <article id="step-5" class="pixel-panel step-card" data-step="step-5">
+        <div class="step-header">
+          <div class="step-header-left">
+            <span class="step-num">BƯỚC 5</span>
+            <h2 class="pixel-title">Deploy &amp; Kiểm tra nghiệm thu Production</h2>
+          </div>
+          <label class="step-check-label">
+            <input type="checkbox" class="step-checkbox" data-key="step-5" />
+            <span>Đã hoàn thành</span>
+          </label>
+        </div>
+        <div class="step-body">
+          <ol>
+            <li>Nếu bạn thêm Environment Variables hoặc nối Vercel Blob <strong>sau</strong> lần deploy đầu tiên: vào tab <strong>Deployments</strong> → bấm dấu <strong>⋯</strong> ở bản deploy mới nhất → chọn <strong>Redeploy</strong> (bỏ tick <em>Use existing Build Cache</em> cho sạch).</li>
+            <li>Chờ khoảng 1–2 phút đến khi trạng thái chuyển xanh <strong>Ready</strong>.</li>
+            <li>Bấm nút <strong>Visit</strong> để mở ứng dụng ở địa chỉ <code class="inline">https://...vercel.app</code>.</li>
+            <li>Nếu URL Vercel tạo ra khác với giá trị bạn điền trước ở <code class="inline">NEXT_PUBLIC_APP_URL</code>, hãy cập nhật lại biến <code class="inline">NEXT_PUBLIC_APP_URL</code> cho khớp đúng URL thật rồi <strong>Redeploy</strong> 1 lần nữa.</li>
+          </ol>
+
+          <h3>Checklist nghiệm thu sau khi lên sóng (tích kiểm từng mục)</h3>
+          <div class="verify-grid">
+            <label class="verify-item">
+              <input type="checkbox" class="sub-checkbox" data-key="v-login" />
+              <span><strong>Đăng nhập Admin:</strong> Đăng nhập bằng <code class="inline">ADMIN_USERNAME</code> / <code class="inline">ADMIN_PASSWORD</code> và thấy Project mẫu <em>Chó đi Đà Lạt</em>.</span>
+            </label>
+            <label class="verify-item">
+              <input type="checkbox" class="sub-checkbox" data-key="v-rbac" />
+              <span><strong>Phân quyền (/admin):</strong> Tạo thử 1 tài khoản bạn bè và chỉ cấp quyền 1 Project → xác nhận đăng nhập không thấy Project khác.</span>
+            </label>
+            <label class="verify-item">
+              <input type="checkbox" class="sub-checkbox" data-key="v-receipt" />
+              <span><strong>Upload hóa đơn (Vercel Blob):</strong> Thêm 1 khoản chi kèm ảnh hóa đơn → tải lại trang (F5) và mở xem ảnh bình thường.</span>
+            </label>
+            <label class="verify-item">
+              <input type="checkbox" class="sub-checkbox" data-key="v-sync" />
+              <span><strong>Đồng bộ Smart Polling:</strong> Mở cùng 1 Project trên 2 tab/điện thoại → thêm hoạt động ở máy 1 → máy 2 tự cập nhật sau ~5 giây.</span>
+            </label>
+            <label class="verify-item">
+              <input type="checkbox" class="sub-checkbox" data-key="v-map" />
+              <span><strong>Bản đồ &amp; Dán link Maps:</strong> Tìm điểm, dán 1 link Google Maps, bấm <em>Chỉ đường</em> và xem <em>Chuỗi đường</em> theo ngày.</span>
+            </label>
+            <label class="verify-item">
+              <input type="checkbox" class="sub-checkbox" data-key="v-invite" />
+              <span><strong>Link mời &amp; QR:</strong> Vào tab <em>Nhóm &amp; Mời</em> tạo link mời → kiểm tra URL bắt đầu đúng bằng <code class="inline">https://...</code> của bạn.</span>
+            </label>
+          </div>
+        </div>
+      </article>
+
+      <!-- STEP 6 -->
+      <article id="step-6" class="pixel-panel step-card" data-step="step-6">
+        <div class="step-header">
+          <div class="step-header-left">
+            <span class="step-num">BƯỚC 6</span>
+            <h2 class="pixel-title">Gắn Domain riêng &amp; Cài App PWA trên điện thoại (Tùy chọn)</h2>
+          </div>
+          <label class="step-check-label">
+            <input type="checkbox" class="step-checkbox" data-key="step-6" />
+            <span>Đã hoàn thành</span>
+          </label>
+        </div>
+        <div class="step-body">
+          <h3>Gắn tên miền riêng (Custom Domain)</h3>
+          <ol>
+            <li>Vào <strong>Project → Settings → Domains</strong> → nhập tên miền của bạn (VD: <code class="inline">traveldogs.tenmien.com</code>) → bấm <strong>Add</strong>.</li>
+            <li>Cấu hình bản ghi DNS (<code class="inline">CNAME</code> hoặc <code class="inline">A</code>) tại nhà cung cấp tên miền đúng như Vercel hướng dẫn. SSL HTTPS sẽ tự cấp miễn phí trong 1–5 phút.</li>
+            <li>Cập nhật lại biến <code class="inline">NEXT_PUBLIC_APP_URL</code> thành <code class="inline">https://traveldogs.tenmien.com</code> rồi <strong>Redeploy</strong>.</li>
+          </ol>
+
+          <h3>Cài TravelDogs như App gốc (PWA) trên điện thoại</h3>
+          <ul>
+            <li><strong>iPhone (Safari):</strong> Mở link Vercel bằng Safari → bấm nút <strong>Chia sẻ (Share)</strong> ở thanh dưới → chọn <strong>Thêm vào MH chính (Add to Home Screen)</strong>.</li>
+            <li><strong>Android (Chrome):</strong> Mở link Vercel bằng Chrome → bấm dấu <strong>⋮</strong> góc trên phải → chọn <strong>Cài đặt ứng dụng (Install app)</strong>.</li>
+          </ul>
+
+          <div class="callout callout-tip">
+            <strong>Lợi ích trên HTTPS Vercel:</strong> Khi chạy trên HTTPS, PWA, mở Camera chụp bill trực tiếp, định vị GPS bản đồ và bộ nhớ xem lịch trình ngoại tuyến (<code class="inline">/offline</code>) đều hoạt động 100%.
+          </div>
+        </div>
+      </article>
+
+      <!-- TROUBLESHOOTING & MAINTENANCE -->
+      <section id="troubleshooting" class="pixel-panel step-card">
+        <div class="step-header">
+          <div class="step-header-left">
+            <span class="step-num">FAQ</span>
+            <h2 class="pixel-title">Cập nhật Code, Di chuyển Dữ liệu &amp; Xử lý Lỗi</h2>
+          </div>
+        </div>
+        <div class="step-body">
+          <h3>Quy trình cập nhật tính năng mới sau này</h3>
+          <p>Từ giờ trở đi, mỗi khi bạn chỉnh sửa code ở local và muốn đẩy lên mạng, chỉ cần:</p>
+          <div class="code-wrap">
+            <div class="code-bar">
+              <span>Kiểm tra &amp; Tự động Deploy lên Vercel</span>
+              <button type="button" class="btn-copy" data-copy>Copy</button>
+            </div>
+            <pre>npm run typecheck
+npm run lint
+npm test
+git add .
+git commit -m "update: mo ta thay doi"
+git push</pre>
+          </div>
+          <p style="font-size:13.5px; color:var(--ink-muted);">Vercel sẽ tự động nhận commit mới từ GitHub và cập nhật bản Production sau ~1 phút mà không làm mất dữ liệu trong Turso hay Vercel Blob.</p>
+
+          <h3>Các lỗi thường gặp &amp; cách khắc phục nhanh</h3>
+
+          <details>
+            <summary>1. Lỗi "Chưa cấu hình TURSO_DATABASE_URL trên Vercel"</summary>
+            <div class="details-body">
+              Bạn chưa thêm biến <code class="inline">TURSO_DATABASE_URL</code> hoặc chưa <strong>Redeploy</strong> sau khi thêm. Hãy vào <strong>Settings → Environment Variables</strong>, kiểm tra đã tick <em>Production</em> cho cả <code class="inline">TURSO_DATABASE_URL</code> và <code class="inline">TURSO_AUTH_TOKEN</code>, rồi vào <strong>Deployments → Redeploy</strong>.
+            </div>
+          </details>
+
+          <details>
+            <summary>2. Upload ảnh hóa đơn báo lỗi "Chưa kết nối Vercel Blob"</summary>
+            <div class="details-body">
+              Biến <code class="inline">BLOB_READ_WRITE_TOKEN</code> chưa được gắn vào Project. Quay lại <strong>Bước 3</strong> (tab <strong>Storage → Blob → Connect to Project</strong>), sau đó bấm <strong>Redeploy</strong>.
+            </div>
+          </details>
+
+          <details>
+            <summary>3. Đã đổi ADMIN_PASSWORD trên Vercel nhưng vẫn đăng nhập bằng mật khẩu cũ</summary>
+            <div class="details-body">
+              Biến <code class="inline">ADMIN_PASSWORD</code> chỉ dùng để tạo tài khoản Admin <strong>duy nhất lần đầu tiên</strong> khi bảng <code class="inline">users</code> còn trống. Sau khi đã khởi tạo, hãy đăng nhập và đổi mật khẩu trực tiếp ngay trong ứng dụng (hoặc vào mục Đổi mật khẩu trên giao diện).
+            </div>
+          </details>
+
+          <details>
+            <summary>4. Tải ảnh hóa đơn quá lớn bị báo lỗi 413 / quá 4 MB</summary>
+            <div class="details-body">
+              Vercel Serverless giới hạn body tối đa 4.5 MB, nên TravelDogs đặt ngưỡng 4 MB và tự nén ảnh chụp trên trình duyệt xuống WebP (~100–300 KB). Nếu bạn tải file PDF dung lượng lớn hơn 4 MB, hãy nén PDF trước khi tải lên.
+            </div>
+          </details>
+
+          <details>
+            <summary>5. Muốn đưa dữ liệu thử nghiệm từ Local (.local-data/traveldogs.sqlite) lên Turso</summary>
+            <div class="details-body">
+              Nếu bạn đã tạo sẵn Project ở local và muốn đẩy thẳng file SQLite đó lên Turso thay vì bắt đầu từ DB mới, hãy dùng Turso CLI:
+              <div class="code-wrap">
+                <div class="code-bar">
+                  <span>Import file SQLite local lên Turso</span>
+                  <button type="button" class="btn-copy" data-copy>Copy</button>
+                </div>
+                <pre># Dừng npm run dev trước để SQLite gộp file -wal vào file chính
+# Sau đó tạo database Turso trực tiếp từ file local:
+turso db create traveldogs --from-file .local-data/traveldogs.sqlite --location sin</pre>
+              </div>
+              <em>Lưu ý:</em> Ảnh hóa đơn nằm trong <code class="inline">.local-data/uploads/</code> sẽ cần tải lại lên app sau khi nối Vercel Blob (vì file cục bộ không tự đồng bộ lên Blob).
+            </div>
+          </details>
+
+          <details>
+            <summary>6. Chạy Local trên máy có bị ảnh hưởng sau khi sửa code cho Vercel không?</summary>
+            <div class="details-body">
+              <strong>Hoàn toàn không!</strong> Khi chạy <code class="inline">npm run dev</code> ở local mà không đặt <code class="inline">TURSO_DATABASE_URL</code> và <code class="inline">BLOB_READ_WRITE_TOKEN</code>, ứng dụng tự động dùng file <code class="inline">.local-data/traveldogs.sqlite</code> và thư mục <code class="inline">.local-data/uploads/</code> y như trước đây.
+            </div>
+          </details>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <footer>
+    <div class="pixel-panel footer-box">
+      <span><strong>TravelDogs 2.0</strong> · 16-Bit Lakeside Camping · Ready for Vercel + Turso + Vercel Blob</span>
+      <span>Mở trực tiếp file <code class="inline">huong-dan-deploy-vercel.html</code> trên trình duyệt bất kỳ lúc nào (tiến độ tự lưu trên máy).</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = "traveldogs_vercel_deploy_progress_v1";
+      const stepCheckboxes = Array.from(document.querySelectorAll(".step-checkbox"));
+      const subCheckboxes = Array.from(document.querySelectorAll(".sub-checkbox"));
+      const allCheckboxes = [...stepCheckboxes, ...subCheckboxes];
+      const progressText = document.getElementById("progressText");
+      const progressFill = document.getElementById("progressFill");
+      const resetBtn = document.getElementById("resetBtn");
+
+      function loadState() {
+        try {
+          return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        } catch {
+          return {};
+        }
+      }
+
+      function saveState(state) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch {
+          // ignore
+        }
+      }
+
+      function updateUI() {
+        const doneCount = stepCheckboxes.filter((cb) => cb.checked).length;
+        const total = stepCheckboxes.length;
+        const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+        progressText.textContent = "TIẾN ĐỘ: " + doneCount + " / " + total + " BƯỚC (" + pct + "%)";
+        progressFill.style.width = pct + "%";
+
+        stepCheckboxes.forEach((cb) => {
+          const card = cb.closest(".step-card");
+          if (card) {
+            card.classList.toggle("completed", cb.checked);
+          }
+        });
+      }
+
+      // Restore saved progress
+      const saved = loadState();
+      allCheckboxes.forEach((cb) => {
+        const key = cb.getAttribute("data-key");
+        if (key && saved[key]) {
+          cb.checked = true;
+        }
+        cb.addEventListener("change", () => {
+          const state = loadState();
+          state[key] = cb.checked;
+          saveState(state);
+          updateUI();
+        });
+      });
+
+      resetBtn.addEventListener("click", () => {
+        allCheckboxes.forEach((cb) => { cb.checked = false; });
+        saveState({});
+        updateUI();
+      });
+
+      updateUI();
+
+      // Copy buttons
+      document.querySelectorAll("[data-copy]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const pre = btn.closest(".code-wrap")?.querySelector("pre");
+          if (!pre) return;
+          const text = pre.textContent || "";
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+          }
+          const oldLabel = btn.textContent;
+          btn.textContent = "Đã copy!";
+          btn.classList.add("copied");
+          setTimeout(() => {
+            btn.textContent = oldLabel;
+            btn.classList.remove("copied");
+          }, 1600);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -15,15 +15,14 @@ export async function GET(
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const db = getDb();
-  const invites = db
-    .prepare(
-      `SELECT id, trip_id, role, expires_at, max_uses, uses_count, revoked_at, created_at
-       FROM trip_invites
-       WHERE trip_id = ? AND revoked_at IS NULL
-       ORDER BY created_at DESC`
-    )
-    .all(tripId);
+  const db = await getDb();
+  const invites = await db.queryAll(
+    `SELECT id, trip_id, role, expires_at, max_uses, uses_count, revoked_at, created_at
+     FROM trip_invites
+     WHERE trip_id = ? AND revoked_at IS NULL
+     ORDER BY created_at DESC`,
+    [tripId]
+  );
 
   return NextResponse.json({ invites });
 }
@@ -55,27 +54,27 @@ export async function POST(
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  const db = getDb();
-  db.prepare(
+  const db = await getDb();
+  await db.execute(
     `INSERT INTO trip_invites (id, trip_id, token_hash, role, expires_at, max_uses, uses_count, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
-  ).run(
-    id,
-    tripId,
-    tokenHash,
-    parsed.data.role,
-    expiresAt,
-    parsed.data.max_uses ?? null,
-    auth.user.id,
-    now
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+    [
+      id,
+      tripId,
+      tokenHash,
+      parsed.data.role,
+      expiresAt,
+      parsed.data.max_uses ?? null,
+      auth.user.id,
+      now,
+    ]
   );
 
   const origin = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
-  const invite = db
-    .prepare(
-      "SELECT id, trip_id, role, expires_at, max_uses, uses_count, created_at FROM trip_invites WHERE id = ?"
-    )
-    .get(id);
+  const invite = await db.queryOne(
+    "SELECT id, trip_id, role, expires_at, max_uses, uses_count, created_at FROM trip_invites WHERE id = ?",
+    [id]
+  );
 
   return NextResponse.json(
     {
@@ -101,10 +100,11 @@ export async function DELETE(
     return NextResponse.json({ error: "Thiếu inviteId" }, { status: 400 });
   }
 
-  const db = getDb();
-  db.prepare(
-    "UPDATE trip_invites SET revoked_at = ? WHERE id = ? AND trip_id = ?"
-  ).run(new Date().toISOString(), inviteId, tripId);
+  const db = await getDb();
+  await db.execute(
+    "UPDATE trip_invites SET revoked_at = ? WHERE id = ? AND trip_id = ?",
+    [new Date().toISOString(), inviteId, tripId]
+  );
 
   return NextResponse.json({ ok: true });
 }

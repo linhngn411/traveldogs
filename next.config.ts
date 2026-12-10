@@ -17,14 +17,7 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: ["pixelarticons/react", "lucide-react"],
   },
-  serverExternalPackages: ["node:sqlite"],
-  webpack: (config, { isServer }) => {
-    if (isServer) {
-      config.externals = config.externals || [];
-      config.externals.push("node:sqlite");
-    }
-    return config;
-  },
+  serverExternalPackages: ["@libsql/client"],
   async headers() {
     return [
       {

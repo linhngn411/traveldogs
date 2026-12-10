@@ -4,15 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { createClient } from "@libsql/client";
 import { hashPassword, verifyPassword } from "../src/lib/crypto.ts";
 
-test("SQLite local DB enforces per-Project user permissions cleanly", () => {
+test("libSQL/Turso DB enforces per-Project user permissions cleanly", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "traveldogs-test-"));
   const dbPath = path.join(tmpDir, "test.sqlite");
-  const db = new DatabaseSync(dbPath);
+  const db = createClient({ url: `file:${dbPath}` });
 
-  db.exec(`
+  await db.executeMultiple(`
     PRAGMA foreign_keys = ON;
     CREATE TABLE users (
       id TEXT PRIMARY KEY,
@@ -40,52 +40,63 @@ test("SQLite local DB enforces per-Project user permissions cleanly", () => {
   const tripDalat = crypto.randomUUID();
   const tripPhuQuoc = crypto.randomUUID();
 
-  db.prepare("INSERT INTO users VALUES (?, ?, ?, ?, ?)").run(
-    adminId,
-    "admin",
-    "Admin",
-    hashPassword("admin123"),
-    "admin"
+  await db.batch(
+    [
+      {
+        sql: "INSERT INTO users VALUES (?, ?, ?, ?, ?)",
+        args: [adminId, "admin", "Admin", hashPassword("admin123"), "admin"],
+      },
+      {
+        sql: "INSERT INTO users VALUES (?, ?, ?, ?, ?)",
+        args: [userAId, "minh", "Minh", hashPassword("minh123"), "user"],
+      },
+      {
+        sql: "INSERT INTO users VALUES (?, ?, ?, ?, ?)",
+        args: [userBId, "linh", "Linh", hashPassword("linh123"), "user"],
+      },
+      {
+        sql: "INSERT INTO trips VALUES (?, ?, ?)",
+        args: [tripDalat, "Đà Lạt", adminId],
+      },
+      {
+        sql: "INSERT INTO trips VALUES (?, ?, ?)",
+        args: [tripPhuQuoc, "Phú Quốc", adminId],
+      },
+      // Admin chỉ cấp cho Minh quyền editor ở Đà Lạt, KHÔNG cấp Phú Quốc
+      {
+        sql: "INSERT INTO trip_members VALUES (?, ?, ?)",
+        args: [tripDalat, userAId, "editor"],
+      },
+      // Cấp cho Linh quyền viewer ở Phú Quốc
+      {
+        sql: "INSERT INTO trip_members VALUES (?, ?, ?)",
+        args: [tripPhuQuoc, userBId, "viewer"],
+      },
+    ],
+    "write"
   );
-  db.prepare("INSERT INTO users VALUES (?, ?, ?, ?, ?)").run(
-    userAId,
-    "minh",
-    "Minh",
-    hashPassword("minh123"),
-    "user"
+
+  const minhTrips = await db.execute({
+    sql: "SELECT trip_id, role FROM trip_members WHERE user_id = ?",
+    args: [userAId],
+  });
+  assert.equal(minhTrips.rows.length, 1);
+  assert.equal(minhTrips.rows[0].trip_id, tripDalat);
+  assert.equal(minhTrips.rows[0].role, "editor");
+
+  const minhAccessPhuQuoc = await db.execute({
+    sql: "SELECT role FROM trip_members WHERE trip_id = ? AND user_id = ?",
+    args: [tripPhuQuoc, userAId],
+  });
+  assert.equal(minhAccessPhuQuoc.rows.length, 0);
+
+  const storedAdmin = await db.execute(
+    "SELECT password_hash FROM users WHERE username = 'admin'"
   );
-  db.prepare("INSERT INTO users VALUES (?, ?, ?, ?, ?)").run(
-    userBId,
-    "linh",
-    "Linh",
-    hashPassword("linh123"),
-    "user"
+  assert.equal(
+    verifyPassword("admin123", String(storedAdmin.rows[0].password_hash)),
+    true
   );
-
-  db.prepare("INSERT INTO trips VALUES (?, ?, ?)").run(tripDalat, "Đà Lạt", adminId);
-  db.prepare("INSERT INTO trips VALUES (?, ?, ?)").run(tripPhuQuoc, "Phú Quốc", adminId);
-
-  // Admin chỉ cấp cho Minh quyền editor ở Đà Lạt, KHÔNG cấp Phú Quốc
-  db.prepare("INSERT INTO trip_members VALUES (?, ?, ?)").run(tripDalat, userAId, "editor");
-  // Cấp cho Linh quyền viewer ở Phú Quốc
-  db.prepare("INSERT INTO trip_members VALUES (?, ?, ?)").run(tripPhuQuoc, userBId, "viewer");
-
-  const minhTrips = db
-    .prepare("SELECT trip_id, role FROM trip_members WHERE user_id = ?")
-    .all(userAId);
-  assert.equal(minhTrips.length, 1);
-  assert.equal(minhTrips[0].trip_id, tripDalat);
-  assert.equal(minhTrips[0].role, "editor");
-
-  const minhAccessPhuQuoc = db
-    .prepare("SELECT role FROM trip_members WHERE trip_id = ? AND user_id = ?")
-    .get(tripPhuQuoc, userAId);
-  assert.equal(minhAccessPhuQuoc, undefined);
-
-  const storedAdmin = db
-    .prepare("SELECT password_hash FROM users WHERE username = 'admin'")
-    .get();
-  assert.equal(verifyPassword("admin123", storedAdmin.password_hash), true);
 
   db.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });

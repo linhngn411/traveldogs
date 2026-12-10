@@ -32,28 +32,29 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   const now = new Date().toISOString();
 
-  db.prepare(
-    "UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?"
-  ).run(normalizedUrl, now, user.id);
+  await db.execute(
+    "UPDATE users SET avatar_url = ?, updated_at = ? WHERE id = ?",
+    [normalizedUrl, now, user.id]
+  );
 
-  // Phát tín hiệu realtime tới các Project mà user tham gia để mọi người thấy avatar mới ngay
-  const memberTrips = db
-    .prepare("SELECT trip_id FROM trip_members WHERE user_id = ?")
-    .all(user.id) as Array<{ trip_id: string }>;
+  // Phát tín hiệu đồng bộ tới các Project mà user tham gia để mọi người thấy avatar mới ngay
+  const memberTrips = await db.queryAll<{ trip_id: string }>(
+    "SELECT trip_id FROM trip_members WHERE user_id = ?",
+    [user.id]
+  );
 
-  for (const row of memberTrips) {
-    emitTripUpdate(row.trip_id, "member_updated");
-  }
+  await Promise.all(
+    memberTrips.map((row) => emitTripUpdate(row.trip_id, "member_updated"))
+  );
 
-  const updated = db
-    .prepare(
-      `SELECT id, username, display_name, avatar_url, system_role, is_active, created_at
-       FROM users WHERE id = ?`
-    )
-    .get(user.id) as Record<string, unknown> | undefined;
+  const updated = await db.queryOne<Record<string, unknown>>(
+    `SELECT id, username, display_name, avatar_url, system_role, is_active, created_at
+     FROM users WHERE id = ?`,
+    [user.id]
+  );
 
   return NextResponse.json({
     ok: true,

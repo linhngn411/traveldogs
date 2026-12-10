@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser, requireAdmin } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getDb, type SqlValue } from "@/lib/db";
 import { createTripSchema } from "@/lib/validators";
 import type { Trip, TripRole } from "@/types/database";
 
@@ -11,12 +11,12 @@ export async function GET() {
     return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = await getDb();
 
   if (user.system_role === "admin") {
-    const rows = db
-      .prepare("SELECT * FROM trips ORDER BY created_at DESC")
-      .all() as unknown as Trip[];
+    const rows = await db.queryAll<Trip>(
+      "SELECT * FROM trips ORDER BY created_at DESC"
+    );
 
     return NextResponse.json({
       trips: rows.map((trip) => ({
@@ -31,17 +31,16 @@ export async function GET() {
     });
   }
 
-  const rows = db
-    .prepare(
-      `SELECT tm.role, tm.joined_at,
-              t.id, t.name, t.emoji, t.thumbnail, t.description, t.start_date, t.end_date,
-              t.budget_vnd, t.created_by, t.created_at, t.updated_at
-       FROM trip_members tm
-       JOIN trips t ON t.id = tm.trip_id
-       WHERE tm.user_id = ?
-       ORDER BY tm.joined_at DESC`
-    )
-    .all(user.id) as unknown as Array<Trip & { role: TripRole; joined_at: string }>;
+  const rows = await db.queryAll<Trip & { role: TripRole; joined_at: string }>(
+    `SELECT tm.role, tm.joined_at,
+            t.id, t.name, t.emoji, t.thumbnail, t.description, t.start_date, t.end_date,
+            t.budget_vnd, t.created_by, t.created_at, t.updated_at
+     FROM trip_members tm
+     JOIN trips t ON t.id = tm.trip_id
+     WHERE tm.user_id = ?
+     ORDER BY tm.joined_at DESC`,
+    [user.id]
+  );
 
   return NextResponse.json({
     trips: rows.map((r) => ({
@@ -80,39 +79,40 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   const { name, emoji, thumbnail, description, start_date, end_date, budget_vnd } =
     parsed.data;
 
   const tripId = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  db.prepare(
-    `INSERT INTO trips (id, name, emoji, thumbnail, description, start_date, end_date, budget_vnd, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    tripId,
-    name,
-    emoji || "trees",
-    thumbnail || null,
-    description || null,
-    start_date || null,
-    end_date || null,
-    budget_vnd,
-    auth.user.id,
-    now,
-    now
-  );
+  const statements: Array<{ sql: string; args: SqlValue[] }> = [
+    {
+      sql: `INSERT INTO trips (id, name, emoji, thumbnail, description, start_date, end_date, budget_vnd, sync_version, created_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+      args: [
+        tripId,
+        name,
+        emoji || "trees",
+        thumbnail || null,
+        description || null,
+        start_date || null,
+        end_date || null,
+        budget_vnd,
+        auth.user.id,
+        now,
+        now,
+      ],
+    },
+    {
+      sql: `INSERT INTO trip_members (trip_id, user_id, role, joined_at)
+            VALUES (?, ?, 'owner', ?)`,
+      args: [tripId, auth.user.id, now],
+    },
+  ];
 
-  db.prepare(
-    `INSERT INTO trip_members (trip_id, user_id, role, joined_at)
-     VALUES (?, ?, 'owner', ?)`
-  ).run(tripId, auth.user.id, now);
-
-  const insertDay = db.prepare(
-    `INSERT INTO trip_days (id, trip_id, day_index, label, date, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  );
+  const insertDaySql = `INSERT INTO trip_days (id, trip_id, day_index, label, date, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?)`;
 
   if (start_date && end_date && end_date >= start_date) {
     const startMs = new Date(`${start_date}T00:00:00Z`).getTime();
@@ -124,18 +124,19 @@ export async function POST(request: Request) {
     for (let i = 0; i < diffDays; i++) {
       const d = new Date(startMs + i * 24 * 60 * 60 * 1000);
       const iso = d.toISOString().slice(0, 10);
-      insertDay.run(crypto.randomUUID(), tripId, i, `Ngày ${i + 1}`, iso, now);
+      statements.push({
+        sql: insertDaySql,
+        args: [crypto.randomUUID(), tripId, i, `Ngày ${i + 1}`, iso, now],
+      });
     }
   } else {
-    insertDay.run(
-      crypto.randomUUID(),
-      tripId,
-      0,
-      "Ngày 1",
-      start_date || null,
-      now
-    );
+    statements.push({
+      sql: insertDaySql,
+      args: [crypto.randomUUID(), tripId, 0, "Ngày 1", start_date || null, now],
+    });
   }
+
+  await db.batch(statements);
 
   return NextResponse.json({ id: tripId }, { status: 201 });
 }

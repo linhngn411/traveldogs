@@ -489,14 +489,8 @@ export async function POST(request: Request) {
   }
 
   // 2. Địa điểm trong DB nội bộ + danh mục mẫu
-  const db = getDb();
-  const dbPlaces = db
-    .prepare(
-      `SELECT DISTINCT COALESCE(google_place_id, id) as gid, name, address, lat, lng, google_maps_uri, category
-       FROM saved_places
-       LIMIT 100`
-    )
-    .all() as Array<{
+  const db = await getDb();
+  const dbPlaces = await db.queryAll<{
     gid: string;
     name: string;
     address: string | null;
@@ -504,7 +498,11 @@ export async function POST(request: Request) {
     lng: number;
     google_maps_uri: string | null;
     category: PlaceCategory;
-  }>;
+  }>(
+    `SELECT DISTINCT COALESCE(google_place_id, id) as gid, name, address, lat, lng, google_maps_uri, category
+     FROM saved_places
+     LIMIT 100`
+  );
 
   const localMatches: GooglePlaceCandidate[] = [
     ...dbPlaces.map((row) => ({

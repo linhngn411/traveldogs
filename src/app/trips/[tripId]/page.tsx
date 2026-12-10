@@ -2,6 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { loadTripWorkspaceData, requireTripRole } from "@/lib/auth";
 import { TripWorkspace } from "@/components/trip/trip-workspace";
 
+export const dynamic = "force-dynamic";
+
 export default async function TripPage({
   params,
 }: {
@@ -18,7 +20,7 @@ export default async function TripPage({
     notFound();
   }
 
-  const initialData = loadTripWorkspaceData(tripId, auth.user, auth.role);
+  const initialData = await loadTripWorkspaceData(tripId, auth.user, auth.role);
   if (!initialData) {
     notFound();
   }

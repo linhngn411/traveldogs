@@ -19,10 +19,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = getDb();
-  const row = db
-    .prepare("SELECT password_hash FROM users WHERE id = ?")
-    .get(user.id) as { password_hash: string } | undefined;
+  const db = await getDb();
+  const row = await db.queryOne<{ password_hash: string }>(
+    "SELECT password_hash FROM users WHERE id = ?",
+    [user.id]
+  );
 
   if (!row || !verifyPassword(parsed.data.current_password, row.password_hash)) {
     return NextResponse.json(
@@ -31,9 +32,10 @@ export async function POST(request: Request) {
     );
   }
 
-  db.prepare(
-    "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?"
-  ).run(hashPassword(parsed.data.new_password), new Date().toISOString(), user.id);
+  await db.execute(
+    "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+    [hashPassword(parsed.data.new_password), new Date().toISOString(), user.id]
+  );
 
   return NextResponse.json({ ok: true });
 }

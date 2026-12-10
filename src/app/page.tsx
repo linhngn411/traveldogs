@@ -4,13 +4,15 @@ import { getDb, toPlain } from "@/lib/db";
 import { TripsHomeClient } from "@/components/trip/trips-home-client";
 import type { Trip, TripRole } from "@/types/database";
 
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   const user = await getCurrentUser();
   if (!user) {
     redirect("/login");
   }
 
-  const db = getDb();
+  const db = await getDb();
   let trips: Array<{
     role: TripRole;
     joined_at: string;
@@ -23,20 +25,18 @@ export default async function HomePage() {
     }>;
   }> = [];
 
-  const memberRows = db
-    .prepare(
-      `SELECT tm.trip_id, u.id, u.display_name, u.username, u.avatar_url
-       FROM trip_members tm
-       JOIN users u ON u.id = tm.user_id
-       ORDER BY tm.joined_at ASC`
-    )
-    .all() as Array<{
+  const memberRows = await db.queryAll<{
     trip_id: string;
     id: string;
     display_name: string;
     username: string;
     avatar_url: string | null;
-  }>;
+  }>(
+    `SELECT tm.trip_id, u.id, u.display_name, u.username, u.avatar_url
+     FROM trip_members tm
+     JOIN users u ON u.id = tm.user_id
+     ORDER BY tm.joined_at ASC`
+  );
 
   const membersByTripId = new Map<
     string,
@@ -59,9 +59,9 @@ export default async function HomePage() {
   }
 
   if (user.system_role === "admin") {
-    const rows = db
-      .prepare("SELECT * FROM trips ORDER BY created_at DESC")
-      .all() as unknown as Trip[];
+    const rows = await db.queryAll<Trip>(
+      "SELECT * FROM trips ORDER BY created_at DESC"
+    );
 
     trips = rows.map((trip) => ({
       role: "owner" as TripRole,
@@ -74,17 +74,16 @@ export default async function HomePage() {
       },
     }));
   } else {
-    const rows = db
-      .prepare(
-        `SELECT tm.role, tm.joined_at,
-                t.id, t.name, t.emoji, t.thumbnail, t.description, t.start_date, t.end_date,
-                t.budget_vnd, t.created_by, t.created_at, t.updated_at
-         FROM trip_members tm
-         JOIN trips t ON t.id = tm.trip_id
-         WHERE tm.user_id = ?
-         ORDER BY tm.joined_at DESC`
-      )
-      .all(user.id) as unknown as Array<Trip & { role: TripRole; joined_at: string }>;
+    const rows = await db.queryAll<Trip & { role: TripRole; joined_at: string }>(
+      `SELECT tm.role, tm.joined_at,
+              t.id, t.name, t.emoji, t.thumbnail, t.description, t.start_date, t.end_date,
+              t.budget_vnd, t.created_by, t.created_at, t.updated_at
+       FROM trip_members tm
+       JOIN trips t ON t.id = tm.trip_id
+       WHERE tm.user_id = ?
+       ORDER BY tm.joined_at DESC`,
+      [user.id]
+    );
 
     trips = rows.map((r) => ({
       role: r.role,

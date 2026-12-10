@@ -27,12 +27,11 @@ export async function GET(
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const db = getDb();
-  const places = db
-    .prepare(
-      "SELECT * FROM saved_places WHERE trip_id = ? ORDER BY created_at DESC"
-    )
-    .all(tripId);
+  const db = await getDb();
+  const places = await db.queryAll(
+    "SELECT * FROM saved_places WHERE trip_id = ? ORDER BY created_at DESC",
+    [tripId]
+  );
 
   return NextResponse.json({ places });
 }
@@ -56,15 +55,14 @@ export async function POST(
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   const d = parsed.data;
 
   if (d.google_place_id) {
-    const existing = db
-      .prepare(
-        "SELECT * FROM saved_places WHERE trip_id = ? AND google_place_id = ? LIMIT 1"
-      )
-      .get(tripId, d.google_place_id);
+    const existing = await db.queryOne(
+      "SELECT * FROM saved_places WHERE trip_id = ? AND google_place_id = ? LIMIT 1",
+      [tripId, d.google_place_id]
+    );
 
     if (existing) {
       return NextResponse.json({ place: existing, alreadySaved: true });
@@ -74,29 +72,35 @@ export async function POST(
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO saved_places (
        id, trip_id, google_place_id, name, address, lat, lng, google_maps_uri, category, note, saved_by, created_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    id,
-    tripId,
-    d.google_place_id || null,
-    d.name,
-    d.address || null,
-    d.lat,
-    d.lng,
-    d.google_maps_uri || null,
-    d.category,
-    d.note || null,
-    auth.user.id,
-    now
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      tripId,
+      d.google_place_id || null,
+      d.name,
+      d.address || null,
+      d.lat,
+      d.lng,
+      d.google_maps_uri || null,
+      d.category,
+      d.note || null,
+      auth.user.id,
+      now,
+    ]
   );
 
-  emitTripUpdate(tripId, "place_saved");
+  await emitTripUpdate(tripId, "place_saved");
 
-  const place = db.prepare("SELECT * FROM saved_places WHERE id = ?").get(id);
-  return NextResponse.json({ place: toPlain(place), alreadySaved: false }, { status: 201 });
+  const place = await db.queryOne("SELECT * FROM saved_places WHERE id = ?", [
+    id,
+  ]);
+  return NextResponse.json(
+    { place: toPlain(place), alreadySaved: false },
+    { status: 201 }
+  );
 }
 
 export async function PATCH(
@@ -118,20 +122,19 @@ export async function PATCH(
     );
   }
 
-  const db = getDb();
-  const current = db
-    .prepare("SELECT * FROM saved_places WHERE id = ? AND trip_id = ?")
-    .get(parsed.data.id, tripId) as
-    | {
-        id: string;
-        address: string | null;
-        lat: number;
-        lng: number;
-        google_maps_uri: string | null;
-        category: string;
-        note: string | null;
-      }
-    | undefined;
+  const db = await getDb();
+  const current = await db.queryOne<{
+    id: string;
+    address: string | null;
+    lat: number;
+    lng: number;
+    google_maps_uri: string | null;
+    category: string;
+    note: string | null;
+  }>("SELECT * FROM saved_places WHERE id = ? AND trip_id = ?", [
+    parsed.data.id,
+    tripId,
+  ]);
 
   if (!current) {
     return NextResponse.json(
@@ -140,29 +143,33 @@ export async function PATCH(
     );
   }
 
-  db.prepare(
+  await db.execute(
     `UPDATE saved_places
      SET name = ?, address = ?, lat = ?, lng = ?, google_maps_uri = ?, category = ?, note = ?
-     WHERE id = ? AND trip_id = ?`
-  ).run(
-    parsed.data.name,
-    parsed.data.address !== undefined ? parsed.data.address || null : current.address,
-    parsed.data.lat !== undefined ? parsed.data.lat : Number(current.lat),
-    parsed.data.lng !== undefined ? parsed.data.lng : Number(current.lng),
-    parsed.data.google_maps_uri !== undefined
-      ? parsed.data.google_maps_uri || null
-      : current.google_maps_uri,
-    parsed.data.category ?? current.category,
-    parsed.data.note !== undefined ? parsed.data.note || null : current.note,
-    parsed.data.id,
-    tripId
+     WHERE id = ? AND trip_id = ?`,
+    [
+      parsed.data.name,
+      parsed.data.address !== undefined
+        ? parsed.data.address || null
+        : current.address,
+      parsed.data.lat !== undefined ? parsed.data.lat : Number(current.lat),
+      parsed.data.lng !== undefined ? parsed.data.lng : Number(current.lng),
+      parsed.data.google_maps_uri !== undefined
+        ? parsed.data.google_maps_uri || null
+        : current.google_maps_uri,
+      parsed.data.category ?? current.category,
+      parsed.data.note !== undefined ? parsed.data.note || null : current.note,
+      parsed.data.id,
+      tripId,
+    ]
   );
 
-  emitTripUpdate(tripId, "place_updated");
+  await emitTripUpdate(tripId, "place_updated");
 
-  const updated = db
-    .prepare("SELECT * FROM saved_places WHERE id = ?")
-    .get(parsed.data.id);
+  const updated = await db.queryOne(
+    "SELECT * FROM saved_places WHERE id = ?",
+    [parsed.data.id]
+  );
   return NextResponse.json({ place: toPlain(updated) });
 }
 
@@ -181,12 +188,12 @@ export async function DELETE(
     return NextResponse.json({ error: "Thiếu placeId" }, { status: 400 });
   }
 
-  const db = getDb();
-  db.prepare("DELETE FROM saved_places WHERE id = ? AND trip_id = ?").run(
-    placeId,
-    tripId
+  const db = await getDb();
+  await db.execute(
+    "DELETE FROM saved_places WHERE id = ? AND trip_id = ?",
+    [placeId, tripId]
   );
 
-  emitTripUpdate(tripId, "place_deleted");
+  await emitTripUpdate(tripId, "place_deleted");
   return NextResponse.json({ ok: true });
 }

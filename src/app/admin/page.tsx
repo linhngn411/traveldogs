@@ -8,6 +8,8 @@ import {
 } from "@/components/admin/admin-users-client";
 import type { TripRole } from "@/types/database";
 
+export const dynamic = "force-dynamic";
+
 export default async function AdminPage() {
   const user = await getCurrentUser();
   if (!user) {
@@ -17,45 +19,39 @@ export default async function AdminPage() {
     redirect("/");
   }
 
-  const db = getDb();
-  const users = db
-    .prepare(
+  const db = await getDb();
+  const [users, memberships, trips] = await Promise.all([
+    db.queryAll<{
+      id: string;
+      username: string;
+      display_name: string;
+      avatar_url: string | null;
+      system_role: "admin" | "user";
+      is_active: number;
+      created_at: string;
+    }>(
       `SELECT id, username, display_name, avatar_url, system_role, is_active, created_at
        FROM users
        ORDER BY CASE WHEN system_role = 'admin' THEN 0 ELSE 1 END, created_at DESC`
-    )
-    .all() as Array<{
-    id: string;
-    username: string;
-    display_name: string;
-    avatar_url: string | null;
-    system_role: "admin" | "user";
-    is_active: number;
-    created_at: string;
-  }>;
-
-  const memberships = db
-    .prepare(
+    ),
+    db.queryAll<{
+      user_id: string;
+      trip_id: string;
+      role: TripRole;
+      trip_name: string;
+      trip_emoji: string;
+    }>(
       `SELECT tm.user_id, tm.trip_id, tm.role, t.name as trip_name, t.emoji as trip_emoji
        FROM trip_members tm
        JOIN trips t ON t.id = tm.trip_id
        ORDER BY t.created_at DESC`
-    )
-    .all() as Array<{
-    user_id: string;
-    trip_id: string;
-    role: TripRole;
-    trip_name: string;
-    trip_emoji: string;
-  }>;
-
-  const trips = db
-    .prepare(
+    ),
+    db.queryAll<AdminTripSummary>(
       `SELECT id, name, emoji, start_date, end_date
        FROM trips
        ORDER BY created_at DESC`
-    )
-    .all() as unknown as AdminTripSummary[];
+    ),
+  ]);
 
   const memByUser = new Map<string, AdminUserRow["projects"]>();
   for (const m of memberships) {

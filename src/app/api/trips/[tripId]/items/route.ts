@@ -39,49 +39,50 @@ export async function POST(
     );
   }
 
-  const db = getDb();
+  const db = await getDb();
   const d = parsed.data;
-  const lastOrder = db
-    .prepare(
-      "SELECT MAX(sort_order) as max_ord FROM itinerary_items WHERE trip_id = ? AND day_id = ?"
-    )
-    .get(tripId, d.day_id) as { max_ord: number | null };
+  const lastOrder = await db.queryOne<{ max_ord: number | null }>(
+    "SELECT MAX(sort_order) as max_ord FROM itinerary_items WHERE trip_id = ? AND day_id = ?",
+    [tripId, d.day_id]
+  );
 
   const nextOrder = (lastOrder?.max_ord ?? -1) + 1;
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  db.prepare(
+  await db.execute(
     `INSERT INTO itinerary_items (
        id, trip_id, day_id, place_id, title, type, start_time, sort_order,
        transport, estimated_cost_vnd, pre_book, status, note, updated_by, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    id,
-    tripId,
-    d.day_id,
-    d.place_id || null,
-    d.title,
-    d.type,
-    d.start_time || null,
-    nextOrder,
-    d.transport || null,
-    d.estimated_cost_vnd,
-    d.pre_book ? 1 : 0,
-    d.status,
-    d.note || null,
-    auth.user.id,
-    now,
-    now
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      tripId,
+      d.day_id,
+      d.place_id || null,
+      d.title,
+      d.type,
+      d.start_time || null,
+      nextOrder,
+      d.transport || null,
+      d.estimated_cost_vnd,
+      d.pre_book ? 1 : 0,
+      d.status,
+      d.note || null,
+      auth.user.id,
+      now,
+      now,
+    ]
   );
 
-  emitTripUpdate(tripId, "item_added");
+  await emitTripUpdate(tripId, "item_added");
 
-  const item = db
-    .prepare("SELECT * FROM itinerary_items WHERE id = ?")
-    .get(id) as Record<string, unknown>;
+  const item = await db.queryOne<Record<string, unknown>>(
+    "SELECT * FROM itinerary_items WHERE id = ?",
+    [id]
+  );
   return NextResponse.json(
-    { item: { ...item, pre_book: Boolean(item.pre_book) } },
+    { item: item ? { ...item, pre_book: Boolean(item.pre_book) } : null },
     { status: 201 }
   );
 }
@@ -97,7 +98,7 @@ export async function PATCH(
   }
 
   const body = await request.json().catch(() => null);
-  const db = getDb();
+  const db = await getDb();
   const now = new Date().toISOString();
 
   if (body && Array.isArray(body.reorder)) {
@@ -109,29 +110,22 @@ export async function PATCH(
       );
     }
 
-    const stmtWithDay = db.prepare(
-      "UPDATE itinerary_items SET sort_order = ?, day_id = ?, updated_by = ?, updated_at = ? WHERE id = ? AND trip_id = ?"
-    );
-    const stmtOrderOnly = db.prepare(
-      "UPDATE itinerary_items SET sort_order = ?, updated_by = ?, updated_at = ? WHERE id = ? AND trip_id = ?"
+    const userId = auth.user.id;
+    await db.batch(
+      parsedReorder.data.reorder.map((entry) =>
+        entry.day_id
+          ? {
+              sql: "UPDATE itinerary_items SET sort_order = ?, day_id = ?, updated_by = ?, updated_at = ? WHERE id = ? AND trip_id = ?",
+              args: [entry.sort_order, entry.day_id, userId, now, entry.id, tripId],
+            }
+          : {
+              sql: "UPDATE itinerary_items SET sort_order = ?, updated_by = ?, updated_at = ? WHERE id = ? AND trip_id = ?",
+              args: [entry.sort_order, userId, now, entry.id, tripId],
+            }
+      )
     );
 
-    for (const entry of parsedReorder.data.reorder) {
-      if (entry.day_id) {
-        stmtWithDay.run(
-          entry.sort_order,
-          entry.day_id,
-          auth.user.id,
-          now,
-          entry.id,
-          tripId
-        );
-      } else {
-        stmtOrderOnly.run(entry.sort_order, auth.user.id, now, entry.id, tripId);
-      }
-    }
-
-    emitTripUpdate(tripId, "items_reordered");
+    await emitTripUpdate(tripId, "items_reordered");
     return NextResponse.json({ ok: true });
   }
 
@@ -144,9 +138,10 @@ export async function PATCH(
   }
 
   const { id, ...fields } = parsed.data;
-  const existing = db
-    .prepare("SELECT * FROM itinerary_items WHERE id = ? AND trip_id = ?")
-    .get(id, tripId) as Record<string, unknown> | undefined;
+  const existing = await db.queryOne<Record<string, unknown>>(
+    "SELECT * FROM itinerary_items WHERE id = ? AND trip_id = ?",
+    [id, tripId]
+  );
 
   if (!existing) {
     return NextResponse.json(
@@ -155,40 +150,48 @@ export async function PATCH(
     );
   }
 
-  db.prepare(
+  await db.execute(
     `UPDATE itinerary_items
      SET day_id = ?, place_id = ?, title = ?, type = ?, start_time = ?,
          transport = ?, estimated_cost_vnd = ?, pre_book = ?, status = ?, note = ?,
          updated_by = ?, updated_at = ?
-     WHERE id = ? AND trip_id = ?`
-  ).run(
-    fields.day_id ?? (existing.day_id as string),
-    fields.place_id !== undefined ? fields.place_id : (existing.place_id as string | null),
-    fields.title ?? (existing.title as string),
-    fields.type ?? (existing.type as string),
-    fields.start_time !== undefined
-      ? fields.start_time || null
-      : (existing.start_time as string | null),
-    fields.transport !== undefined
-      ? fields.transport
-      : (existing.transport as string | null),
-    fields.estimated_cost_vnd ?? Number(existing.estimated_cost_vnd ?? 0),
-    fields.pre_book !== undefined ? (fields.pre_book ? 1 : 0) : Number(existing.pre_book ?? 0),
-    fields.status ?? (existing.status as string),
-    fields.note !== undefined ? fields.note : (existing.note as string | null),
-    auth.user.id,
-    now,
-    id,
-    tripId
+     WHERE id = ? AND trip_id = ?`,
+    [
+      fields.day_id ?? (existing.day_id as string),
+      fields.place_id !== undefined
+        ? fields.place_id
+        : (existing.place_id as string | null),
+      fields.title ?? (existing.title as string),
+      fields.type ?? (existing.type as string),
+      fields.start_time !== undefined
+        ? fields.start_time || null
+        : (existing.start_time as string | null),
+      fields.transport !== undefined
+        ? fields.transport
+        : (existing.transport as string | null),
+      fields.estimated_cost_vnd ?? Number(existing.estimated_cost_vnd ?? 0),
+      fields.pre_book !== undefined
+        ? fields.pre_book
+          ? 1
+          : 0
+        : Number(existing.pre_book ?? 0),
+      fields.status ?? (existing.status as string),
+      fields.note !== undefined ? fields.note : (existing.note as string | null),
+      auth.user.id,
+      now,
+      id,
+      tripId,
+    ]
   );
 
-  emitTripUpdate(tripId, "item_updated");
+  await emitTripUpdate(tripId, "item_updated");
 
-  const updated = db
-    .prepare("SELECT * FROM itinerary_items WHERE id = ?")
-    .get(id) as Record<string, unknown>;
+  const updated = await db.queryOne<Record<string, unknown>>(
+    "SELECT * FROM itinerary_items WHERE id = ?",
+    [id]
+  );
   return NextResponse.json({
-    item: { ...updated, pre_book: Boolean(updated.pre_book) },
+    item: updated ? { ...updated, pre_book: Boolean(updated.pre_book) } : null,
   });
 }
 
@@ -207,12 +210,12 @@ export async function DELETE(
     return NextResponse.json({ error: "Thiếu itemId" }, { status: 400 });
   }
 
-  const db = getDb();
-  db.prepare("DELETE FROM itinerary_items WHERE id = ? AND trip_id = ?").run(
-    itemId,
-    tripId
+  const db = await getDb();
+  await db.execute(
+    "DELETE FROM itinerary_items WHERE id = ? AND trip_id = ?",
+    [itemId, tripId]
   );
 
-  emitTripUpdate(tripId, "item_deleted");
+  await emitTripUpdate(tripId, "item_deleted");
   return NextResponse.json({ ok: true });
 }

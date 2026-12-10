@@ -4,6 +4,8 @@ import { LoginForm } from "@/components/auth/login-form";
 import { Map, Receipt, Shield } from "pixelarticons/react";
 import { LakesideCampBanner } from "@/components/pixel/lakeside-camp-scene";
 
+export const dynamic = "force-dynamic";
+
 export default async function LoginPage({
   searchParams,
 }: {

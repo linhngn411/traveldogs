@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireTripRole } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { readLocalAttachment } from "@/lib/storage";
+import { readAttachment } from "@/lib/storage";
 
 export async function GET(
   _request: Request,
@@ -13,20 +13,20 @@ export async function GET(
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const db = getDb();
-  const row = db
-    .prepare(
-      "SELECT storage_path, mime_type FROM attachments WHERE id = ? AND trip_id = ? LIMIT 1"
-    )
-    .get(attachmentId, tripId) as
-    | { storage_path: string | null; mime_type: string | null }
-    | undefined;
+  const db = await getDb();
+  const row = await db.queryOne<{
+    storage_path: string | null;
+    mime_type: string | null;
+  }>(
+    "SELECT storage_path, mime_type FROM attachments WHERE id = ? AND trip_id = ? LIMIT 1",
+    [attachmentId, tripId]
+  );
 
   if (!row?.storage_path) {
     return NextResponse.json({ error: "Không tìm thấy tệp" }, { status: 404 });
   }
 
-  const buffer = readLocalAttachment(row.storage_path);
+  const buffer = await readAttachment(row.storage_path);
   if (!buffer) {
     return NextResponse.json({ error: "Tệp không tồn tại" }, { status: 404 });
   }

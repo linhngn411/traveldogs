@@ -1,8 +1,24 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { DatabaseSync } from "node:sqlite";
+import type { Client, InValue, ResultSet } from "@libsql/client";
 import { hashPassword } from "@/lib/crypto";
+
+export type SqlValue = InValue;
+
+export interface DbClient {
+  queryAll<T = Record<string, unknown>>(
+    sql: string,
+    args?: SqlValue[]
+  ): Promise<T[]>;
+  queryOne<T = Record<string, unknown>>(
+    sql: string,
+    args?: SqlValue[]
+  ): Promise<T | undefined>;
+  execute(sql: string, args?: SqlValue[]): Promise<{ rowsAffected: number }>;
+  batch(statements: Array<{ sql: string; args?: SqlValue[] }>): Promise<void>;
+  raw: Client;
+}
 
 const DATA_DIR = path.resolve(
   process.cwd(),
@@ -10,19 +26,78 @@ const DATA_DIR = path.resolve(
 );
 const DB_PATH = path.join(DATA_DIR, "traveldogs.sqlite");
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const globalForDb = globalThis as typeof globalThis & {
-  __traveldogsDb?: DatabaseSync;
-  __traveldogsDbPath?: string;
+  __traveldogsDb?: DbClient;
+  __traveldogsDbKey?: string;
   __traveldogsSchemaVersion?: number;
+  __traveldogsDbInitPromise?: Promise<DbClient>;
 };
 
-function initSchema(db: DatabaseSync) {
-  db.exec(`
-    PRAGMA journal_mode = WAL;
+export function isRemoteDatabase(): boolean {
+  return Boolean(process.env.TURSO_DATABASE_URL?.trim());
+}
+
+function rowsToObjects<T>(rs: ResultSet): T[] {
+  return rs.rows.map((row) => {
+    const obj: Record<string, unknown> = {};
+    for (let i = 0; i < rs.columns.length; i++) {
+      const col = rs.columns[i];
+      const val = row[i];
+      obj[col] = typeof val === "bigint" ? Number(val) : val;
+    }
+    return obj as T;
+  });
+}
+
+function wrapClient(raw: Client): DbClient {
+  return {
+    async queryAll<T = Record<string, unknown>>(
+      sql: string,
+      args: SqlValue[] = []
+    ): Promise<T[]> {
+      const rs = await raw.execute({ sql, args });
+      return rowsToObjects<T>(rs);
+    },
+    async queryOne<T = Record<string, unknown>>(
+      sql: string,
+      args: SqlValue[] = []
+    ): Promise<T | undefined> {
+      const rs = await raw.execute({ sql, args });
+      const list = rowsToObjects<T>(rs);
+      return list[0];
+    },
+    async execute(
+      sql: string,
+      args: SqlValue[] = []
+    ): Promise<{ rowsAffected: number }> {
+      const rs = await raw.execute({ sql, args });
+      return { rowsAffected: rs.rowsAffected };
+    },
+    async batch(
+      statements: Array<{ sql: string; args?: SqlValue[] }>
+    ): Promise<void> {
+      if (statements.length === 0) return;
+      await raw.batch(
+        statements.map((s) => ({ sql: s.sql, args: s.args ?? [] })),
+        "write"
+      );
+    },
+    raw,
+  };
+}
+
+async function initSchema(db: DbClient, isLocal: boolean): Promise<void> {
+  if (isLocal) {
+    await db.raw.executeMultiple(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA busy_timeout = 5000;
+    `);
+  }
+
+  await db.raw.executeMultiple(`
     PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
 
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -54,6 +129,7 @@ function initSchema(db: DatabaseSync) {
       start_date TEXT,
       end_date TEXT,
       budget_vnd INTEGER NOT NULL DEFAULT 0,
+      sync_version INTEGER NOT NULL DEFAULT 1,
       created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -184,24 +260,33 @@ function initSchema(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS idx_attachments_trip_id ON attachments(trip_id, created_at DESC);
   `);
 
-  // Tự động bổ sung cột mới cho database local đã khởi tạo trước đó
-  const tripCols = db.prepare("PRAGMA table_info(trips)").all() as Array<{ name: string }>;
+  // Tự động bổ sung cột mới cho database đã khởi tạo trước đó
+  const tripCols = await db.queryAll<{ name: string }>("PRAGMA table_info(trips)");
   if (!tripCols.some((c) => c.name === "thumbnail")) {
-    db.exec("ALTER TABLE trips ADD COLUMN thumbnail TEXT;");
+    await db.execute("ALTER TABLE trips ADD COLUMN thumbnail TEXT;");
+  }
+  if (!tripCols.some((c) => c.name === "sync_version")) {
+    await db.execute(
+      "ALTER TABLE trips ADD COLUMN sync_version INTEGER NOT NULL DEFAULT 1;"
+    );
   }
 
-  const expenseCols = db.prepare("PRAGMA table_info(expenses)").all() as Array<{ name: string }>;
+  const expenseCols = await db.queryAll<{ name: string }>(
+    "PRAGMA table_info(expenses)"
+  );
   if (!expenseCols.some((c) => c.name === "payment_source")) {
-    db.exec("ALTER TABLE expenses ADD COLUMN payment_source TEXT NOT NULL DEFAULT 'fund';");
+    await db.execute(
+      "ALTER TABLE expenses ADD COLUMN payment_source TEXT NOT NULL DEFAULT 'fund';"
+    );
   }
 }
 
-function seedInitialData(db: DatabaseSync) {
-  const existingUsers = db
-    .prepare("SELECT COUNT(*) as cnt FROM users")
-    .get() as { cnt: number };
+async function seedInitialData(db: DbClient): Promise<void> {
+  const existingUsers = await db.queryOne<{ cnt: number }>(
+    "SELECT COUNT(*) as cnt FROM users"
+  );
 
-  if (existingUsers.cnt > 0) return;
+  if (existingUsers && Number(existingUsers.cnt) > 0) return;
 
   const adminUsername = (process.env.ADMIN_USERNAME || "admin").trim().toLowerCase();
   const adminPassword = process.env.ADMIN_PASSWORD || "admin123";
@@ -209,200 +294,280 @@ function seedInitialData(db: DatabaseSync) {
   const adminId = crypto.randomUUID();
   const now = new Date().toISOString();
 
-  db.prepare(
-    `INSERT INTO users (id, username, display_name, password_hash, system_role, is_active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'admin', 1, ?, ?)`
-  ).run(adminId, adminUsername, adminName, hashPassword(adminPassword), now, now);
-
-  // Seed 1 Project mẫu để Admin trải nghiệm ngay khi khởi động local
   const tripId = crypto.randomUUID();
-  db.prepare(
-    `INSERT INTO trips (id, name, emoji, description, start_date, end_date, budget_vnd, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    tripId,
-    "Chó đi Đà Lạt",
-    "trees",
-    "Project mẫu tạo sẵn cho môi trường local — bạn có thể sửa hoặc tạo Project mới.",
-    "2026-03-13",
-    "2026-03-15",
-    12000000,
-    adminId,
-    now,
-    now
-  );
-
-  db.prepare(
-    `INSERT INTO trip_members (trip_id, user_id, role, joined_at)
-     VALUES (?, ?, 'owner', ?)`
-  ).run(tripId, adminId, now);
-
   const day1Id = crypto.randomUUID();
   const day2Id = crypto.randomUUID();
   const day3Id = crypto.randomUUID();
-
-  const insertDay = db.prepare(
-    `INSERT INTO trip_days (id, trip_id, day_index, label, date, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  );
-  insertDay.run(day1Id, tripId, 0, "Ngày 1 – Đến Đà Lạt", "2026-03-13", now);
-  insertDay.run(day2Id, tripId, 1, "Ngày 2 – Săn mây & Cafe", "2026-03-14", now);
-  insertDay.run(day3Id, tripId, 2, "Ngày 3 – Chợ & Về", "2026-03-15", now);
-
   const place1Id = crypto.randomUUID();
   const place2Id = crypto.randomUUID();
   const place3Id = crypto.randomUUID();
-
-  const insertPlace = db.prepare(
-    `INSERT INTO saved_places (id, trip_id, google_place_id, name, address, lat, lng, google_maps_uri, category, note, saved_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  );
-  insertPlace.run(
-    place1Id,
-    tripId,
-    "local-dalat-miquang",
-    "Mì Quảng Dì Út",
-    "Phường 1, TP. Đà Lạt, Lâm Đồng",
-    11.9455,
-    108.4362,
-    null,
-    "food",
-    "Ăn sáng sớm để đỡ đông",
-    adminId,
-    now
-  );
-  insertPlace.run(
-    place2Id,
-    tripId,
-    "local-dalat-lamvien",
-    "Quảng trường Lâm Viên",
-    "Đường Trần Quốc Toản, P.1, Đà Lạt",
-    11.9358,
-    108.4416,
-    null,
-    "photo",
-    "Check-in nụ hoa Atiso bên Hồ Xuân Hương",
-    adminId,
-    now
-  );
-  insertPlace.run(
-    place3Id,
-    tripId,
-    "local-dalat-tulanh",
-    "Lẩu Gà Lá É Tao Ngộ",
-    "Đường 3/4, Phường 3, TP. Đà Lạt",
-    11.9296,
-    108.4468,
-    null,
-    "food",
-    "Nên đặt bàn hoặc đi trước 18h",
-    adminId,
-    now
-  );
-
   const item1Id = crypto.randomUUID();
   const item2Id = crypto.randomUUID();
-  const insertItem = db.prepare(
-    `INSERT INTO itinerary_items (id, trip_id, day_id, place_id, title, type, start_time, sort_order, transport, estimated_cost_vnd, pre_book, status, note, updated_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  );
-  insertItem.run(
-    item1Id,
-    tripId,
-    day1Id,
-    place1Id,
-    "Ăn sáng Mì Quảng Dì Út",
-    "food",
-    "08:00",
-    0,
-    "Xe máy",
-    200000,
-    0,
-    "planned",
-    "Gọi thêm chả ram giòn",
-    adminId,
-    now,
-    now
-  );
-  insertItem.run(
-    item2Id,
-    tripId,
-    day1Id,
-    place2Id,
-    "Dạo & chụp ảnh Quảng trường Lâm Viên",
-    "photo",
-    "09:30",
-    1,
-    "Đi bộ",
-    0,
-    0,
-    "planned",
-    "Gửi xe dưới hầm siêu thị GO!",
-    adminId,
-    now,
-    now
-  );
-  insertItem.run(
-    crypto.randomUUID(),
-    tripId,
-    day1Id,
-    place3Id,
-    "Ăn tối Lẩu Gà Lá É",
-    "food",
-    "18:00",
-    2,
-    "Xe máy",
-    600000,
-    1,
-    "planned",
-    "Nồi lớn 300k cho 2 người, gọi 2 nồi",
-    adminId,
-    now,
-    now
-  );
-
   const expId = crypto.randomUUID();
-  db.prepare(
-    `INSERT INTO expenses (id, trip_id, itinerary_item_id, place_id, title, amount_vnd, category, paid_by, split_type, spent_at, note, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'equal', ?, ?, ?, ?)`
-  ).run(
-    expId,
-    tripId,
-    item1Id,
-    place1Id,
-    "Đặt cọc thuê xe máy",
-    500000,
-    "travel",
-    adminId,
-    now,
-    "Chi phí mẫu — bạn có thể thêm hóa đơn ảnh thật tại đây",
-    adminId,
-    now
-  );
-  db.prepare(
-    `INSERT INTO expense_splits (expense_id, user_id, share_vnd, is_settled)
-     VALUES (?, ?, ?, 1)`
-  ).run(expId, adminId, 500000);
+
+  try {
+    await db.batch([
+      {
+        sql: `INSERT INTO users (id, username, display_name, password_hash, system_role, is_active, created_at, updated_at)
+              VALUES (?, ?, ?, ?, 'admin', 1, ?, ?)`,
+        args: [
+          adminId,
+          adminUsername,
+          adminName,
+          hashPassword(adminPassword),
+          now,
+          now,
+        ],
+      },
+      {
+        sql: `INSERT INTO trips (id, name, emoji, description, start_date, end_date, budget_vnd, sync_version, created_by, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        args: [
+          tripId,
+          "Chó đi Đà Lạt",
+          "trees",
+          "Project mẫu tạo sẵn — bạn có thể sửa hoặc tạo Project mới.",
+          "2026-03-13",
+          "2026-03-15",
+          12000000,
+          adminId,
+          now,
+          now,
+        ],
+      },
+      {
+        sql: `INSERT INTO trip_members (trip_id, user_id, role, joined_at)
+              VALUES (?, ?, 'owner', ?)`,
+        args: [tripId, adminId, now],
+      },
+      {
+        sql: `INSERT INTO trip_days (id, trip_id, day_index, label, date, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+        args: [day1Id, tripId, 0, "Ngày 1 – Đến Đà Lạt", "2026-03-13", now],
+      },
+      {
+        sql: `INSERT INTO trip_days (id, trip_id, day_index, label, date, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+        args: [day2Id, tripId, 1, "Ngày 2 – Săn mây & Cafe", "2026-03-14", now],
+      },
+      {
+        sql: `INSERT INTO trip_days (id, trip_id, day_index, label, date, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+        args: [day3Id, tripId, 2, "Ngày 3 – Chợ & Về", "2026-03-15", now],
+      },
+      {
+        sql: `INSERT INTO saved_places (id, trip_id, google_place_id, name, address, lat, lng, google_maps_uri, category, note, saved_by, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          place1Id,
+          tripId,
+          "local-dalat-miquang",
+          "Mì Quảng Dì Út",
+          "Phường 1, TP. Đà Lạt, Lâm Đồng",
+          11.9455,
+          108.4362,
+          null,
+          "food",
+          "Ăn sáng sớm để đỡ đông",
+          adminId,
+          now,
+        ],
+      },
+      {
+        sql: `INSERT INTO saved_places (id, trip_id, google_place_id, name, address, lat, lng, google_maps_uri, category, note, saved_by, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          place2Id,
+          tripId,
+          "local-dalat-lamvien",
+          "Quảng trường Lâm Viên",
+          "Đường Trần Quốc Toản, P.1, Đà Lạt",
+          11.9358,
+          108.4416,
+          null,
+          "photo",
+          "Check-in nụ hoa Atiso bên Hồ Xuân Hương",
+          adminId,
+          now,
+        ],
+      },
+      {
+        sql: `INSERT INTO saved_places (id, trip_id, google_place_id, name, address, lat, lng, google_maps_uri, category, note, saved_by, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          place3Id,
+          tripId,
+          "local-dalat-tulanh",
+          "Lẩu Gà Lá É Tao Ngộ",
+          "Đường 3/4, Phường 3, TP. Đà Lạt",
+          11.9296,
+          108.4468,
+          null,
+          "food",
+          "Nên đặt bàn hoặc đi trước 18h",
+          adminId,
+          now,
+        ],
+      },
+      {
+        sql: `INSERT INTO itinerary_items (id, trip_id, day_id, place_id, title, type, start_time, sort_order, transport, estimated_cost_vnd, pre_book, status, note, updated_by, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          item1Id,
+          tripId,
+          day1Id,
+          place1Id,
+          "Ăn sáng Mì Quảng Dì Út",
+          "food",
+          "08:00",
+          0,
+          "Xe máy",
+          200000,
+          0,
+          "planned",
+          "Gọi thêm chả ram giòn",
+          adminId,
+          now,
+          now,
+        ],
+      },
+      {
+        sql: `INSERT INTO itinerary_items (id, trip_id, day_id, place_id, title, type, start_time, sort_order, transport, estimated_cost_vnd, pre_book, status, note, updated_by, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          item2Id,
+          tripId,
+          day1Id,
+          place2Id,
+          "Dạo & chụp ảnh Quảng trường Lâm Viên",
+          "photo",
+          "09:30",
+          1,
+          "Đi bộ",
+          0,
+          0,
+          "planned",
+          "Gửi xe dưới hầm siêu thị GO!",
+          adminId,
+          now,
+          now,
+        ],
+      },
+      {
+        sql: `INSERT INTO itinerary_items (id, trip_id, day_id, place_id, title, type, start_time, sort_order, transport, estimated_cost_vnd, pre_book, status, note, updated_by, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          crypto.randomUUID(),
+          tripId,
+          day1Id,
+          place3Id,
+          "Ăn tối Lẩu Gà Lá É",
+          "food",
+          "18:00",
+          2,
+          "Xe máy",
+          600000,
+          1,
+          "planned",
+          "Nồi lớn 300k cho 2 người, gọi 2 nồi",
+          adminId,
+          now,
+          now,
+        ],
+      },
+      {
+        sql: `INSERT INTO expenses (id, trip_id, itinerary_item_id, place_id, title, amount_vnd, category, payment_source, paid_by, split_type, spent_at, note, created_by, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, 'fund', ?, 'equal', ?, ?, ?, ?)`,
+        args: [
+          expId,
+          tripId,
+          item1Id,
+          place1Id,
+          "Đặt cọc thuê xe máy",
+          500000,
+          "travel",
+          adminId,
+          now,
+          "Chi phí mẫu — bạn có thể thêm hóa đơn ảnh thật tại đây",
+          adminId,
+          now,
+        ],
+      },
+      {
+        sql: `INSERT INTO expense_splits (expense_id, user_id, share_vnd, is_settled)
+              VALUES (?, ?, ?, 1)`,
+        args: [expId, adminId, 500000],
+      },
+    ]);
+  } catch (err) {
+    // Trường hợp 2 serverless cold-start chạy seed cùng lúc -> bỏ qua lỗi UNIQUE
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("UNIQUE")) {
+      throw err;
+    }
+  }
 }
 
-export function getDb(): DatabaseSync {
-  if (globalForDb.__traveldogsDb && globalForDb.__traveldogsDbPath === DB_PATH) {
-    if (globalForDb.__traveldogsSchemaVersion !== SCHEMA_VERSION) {
-      initSchema(globalForDb.__traveldogsDb);
-      globalForDb.__traveldogsSchemaVersion = SCHEMA_VERSION;
-    }
+export async function getDb(): Promise<DbClient> {
+  const remoteUrl = process.env.TURSO_DATABASE_URL?.trim();
+  const dbKey = remoteUrl ? `remote:${remoteUrl}` : `local:${DB_PATH}`;
+
+  if (
+    globalForDb.__traveldogsDb &&
+    globalForDb.__traveldogsDbKey === dbKey &&
+    globalForDb.__traveldogsSchemaVersion === SCHEMA_VERSION
+  ) {
     return globalForDb.__traveldogsDb;
   }
 
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const db = new DatabaseSync(DB_PATH);
-  initSchema(db);
-  seedInitialData(db);
+  if (globalForDb.__traveldogsDbInitPromise && globalForDb.__traveldogsDbKey === dbKey) {
+    return globalForDb.__traveldogsDbInitPromise;
+  }
 
-  globalForDb.__traveldogsDb = db;
-  globalForDb.__traveldogsDbPath = DB_PATH;
-  globalForDb.__traveldogsSchemaVersion = SCHEMA_VERSION;
-  return db;
+  const initPromise = (async (): Promise<DbClient> => {
+    if (!remoteUrl && process.env.VERCEL === "1") {
+      throw new Error(
+        "Chưa cấu hình TURSO_DATABASE_URL trên Vercel. Hãy tạo database tại turso.tech rồi thêm TURSO_DATABASE_URL và TURSO_AUTH_TOKEN vào Vercel Environment Variables."
+      );
+    }
+
+    let raw: Client;
+    const isLocal = !remoteUrl;
+
+    if (remoteUrl) {
+      // Dùng client thuần Web/HTTP cho Turso trên Vercel (không cần native binary, cold-start siêu nhanh)
+      const { createClient } = await import("@libsql/client/web");
+      raw = createClient({
+        url: remoteUrl,
+        authToken: process.env.TURSO_AUTH_TOKEN?.trim() || undefined,
+      });
+    } else {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const { createClient } = await import("@libsql/client");
+      raw = createClient({
+        url: `file:${DB_PATH}`,
+      });
+    }
+
+    const db = wrapClient(raw);
+    await initSchema(db, isLocal);
+    await seedInitialData(db);
+
+    globalForDb.__traveldogsDb = db;
+    globalForDb.__traveldogsDbKey = dbKey;
+    globalForDb.__traveldogsSchemaVersion = SCHEMA_VERSION;
+    return db;
+  })();
+
+  globalForDb.__traveldogsDbKey = dbKey;
+  globalForDb.__traveldogsDbInitPromise = initPromise;
+
+  try {
+    return await initPromise;
+  } catch (err) {
+    globalForDb.__traveldogsDbInitPromise = undefined;
+    throw err;
+  }
 }
 
 export function getLocalDataDir(): string {
@@ -411,9 +576,8 @@ export function getLocalDataDir(): string {
 }
 
 /**
- * `node:sqlite` trả về các row có null-prototype (`Object.create(null)`),
- * không thể truyền trực tiếp từ Server Component sang Client Component trong Next.js.
- * Hàm này chuyển đệ quy sang plain object chuẩn (`Object.prototype`).
+ * Chuyển đệ quy dữ liệu sang plain object chuẩn (`Object.prototype`)
+ * an toàn khi truyền từ Server Component sang Client Component trong Next.js.
  */
 export function toPlain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
