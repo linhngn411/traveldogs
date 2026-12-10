@@ -1,0 +1,568 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { PixelSelect } from "@/components/ui/pixel-select";
+import { cn } from "@/lib/utils";
+
+export type CampSceneGroup = "minimal" | "detailed" | "classic";
+
+export type CampSceneId =
+  // 9 cảnh tối giản động
+  | "lakeside-camp"
+  | "twilight-clouds"
+  | "dusk-mountains"
+  | "sunny-lake"
+  | "golden-woods"
+  | "starry-hills"
+  | "night-stars"
+  | "campfire-night"
+  | "ghibli-clouds"
+  // 7 cảnh chi tiết động (bộ GIF cũ)
+  | "lake-pine"
+  | "moonlit-shore"
+  | "waterfall-day"
+  | "waterfall-night"
+  | "forest-deer"
+  | "autumn-sunbeams"
+  | "sunset-water"
+  // 3 cảnh pixel cổ điển (OpenGameArt cũ)
+  | "mountain-river"
+  | "night-cabin"
+  | "winter-peaks";
+
+export interface CampSceneOption {
+  id: CampSceneId;
+  label: string;
+  image: string;
+  objectPosition: string;
+  group: CampSceneGroup;
+  animated: boolean;
+}
+
+export const CAMP_SCENES: CampSceneOption[] = [
+  // === NHÓM 1: TỐI GIẢN ĐỘNG (9 cảnh) ===
+  {
+    id: "lakeside-camp",
+    label: "Hồ cắm trại",
+    image: "/assets/pixel/animated_bg/minimal-lakeside-camp.gif",
+    objectPosition: "center bottom",
+    group: "minimal",
+    animated: true,
+  },
+  {
+    id: "twilight-clouds",
+    label: "Mây chiều",
+    image: "/assets/pixel/animated_bg/twilight-pine-clouds.gif",
+    objectPosition: "center center",
+    group: "minimal",
+    animated: true,
+  },
+  {
+    id: "dusk-mountains",
+    label: "Hoàng hôn núi",
+    image: "/assets/pixel/animated_bg/minimal-dusk-mountains.gif",
+    objectPosition: "center 55%",
+    group: "minimal",
+    animated: true,
+  },
+  {
+    id: "sunny-lake",
+    label: "Mặt hồ xanh",
+    image: "/assets/pixel/animated_bg/minimal-sunny-lake.gif",
+    objectPosition: "center 52%",
+    group: "minimal",
+    animated: true,
+  },
+  {
+    id: "golden-woods",
+    label: "Rừng nắng",
+    image: "/assets/pixel/animated_bg/minimal-golden-woods.gif",
+    objectPosition: "center bottom",
+    group: "minimal",
+    animated: true,
+  },
+  {
+    id: "starry-hills",
+    label: "Đồi thông sao",
+    image: "/assets/pixel/animated_bg/starry-pine-hills.gif",
+    objectPosition: "center center",
+    group: "minimal",
+    animated: true,
+  },
+  {
+    id: "night-stars",
+    label: "Trời đêm sao",
+    image: "/assets/pixel/animated_bg/night-sky-stars.gif",
+    objectPosition: "center 35%",
+    group: "minimal",
+    animated: true,
+  },
+  {
+    id: "campfire-night",
+    label: "Lửa trại đêm",
+    image: "/assets/pixel/animated_bg/campfire-night.gif",
+    objectPosition: "center 72%",
+    group: "minimal",
+    animated: true,
+  },
+  {
+    id: "ghibli-clouds",
+    label: "Mây đêm Ghibli",
+    image: "/assets/pixel/animated_bg/ghibli-clouds.gif",
+    objectPosition: "center 45%",
+    group: "minimal",
+    animated: true,
+  },
+
+  // === NHÓM 2: CHI TIẾT ĐỘNG (7 cảnh GIF cũ) ===
+  {
+    id: "lake-pine",
+    label: "Hồ thông núi",
+    image: "/assets/pixel/animated_bg/detailed/lake-pine-mountain.gif",
+    objectPosition: "center 48%",
+    group: "detailed",
+    animated: true,
+  },
+  {
+    id: "moonlit-shore",
+    label: "Bờ hồ trăng",
+    image: "/assets/pixel/animated_bg/detailed/moonlit-pine-shore.gif",
+    objectPosition: "center 62%",
+    group: "detailed",
+    animated: true,
+  },
+  {
+    id: "waterfall-day",
+    label: "Thác ban ngày",
+    image: "/assets/pixel/animated_bg/detailed/waterfall-day.gif",
+    objectPosition: "center 40%",
+    group: "detailed",
+    animated: true,
+  },
+  {
+    id: "waterfall-night",
+    label: "Thác ban đêm",
+    image: "/assets/pixel/animated_bg/detailed/waterfall-night.gif",
+    objectPosition: "center 42%",
+    group: "detailed",
+    animated: true,
+  },
+  {
+    id: "forest-deer",
+    label: "Rừng nai trăng",
+    image: "/assets/pixel/animated_bg/detailed/forest-moon-deer.gif",
+    objectPosition: "center 65%",
+    group: "detailed",
+    animated: true,
+  },
+  {
+    id: "autumn-sunbeams",
+    label: "Rừng thu lá rơi",
+    image: "/assets/pixel/animated_bg/detailed/autumn-sunbeams.gif",
+    objectPosition: "center 55%",
+    group: "detailed",
+    animated: true,
+  },
+  {
+    id: "sunset-water",
+    label: "Hoàng hôn hồ",
+    image: "/assets/pixel/animated_bg/detailed/sunset-water-glow.gif",
+    objectPosition: "center 45%",
+    group: "detailed",
+    animated: true,
+  },
+
+  // === NHÓM 3: PIXEL CỔ ĐIỂN (3 cảnh từ kho OpenGameArt) ===
+  {
+    id: "mountain-river",
+    label: "Suối thác núi",
+    image: "/assets/pixel/curated/scene-mountain-lake.png",
+    objectPosition: "center 62%",
+    group: "classic",
+    animated: false,
+  },
+  {
+    id: "night-cabin",
+    label: "Nhà gỗ đêm trăng",
+    image: "/assets/pixel/curated/scene-night-lake.png",
+    objectPosition: "center 45%",
+    group: "classic",
+    animated: false,
+  },
+  {
+    id: "winter-peaks",
+    label: "Núi thông tuyết",
+    image: "/assets/pixel/curated/scene-winter-camp.png",
+    objectPosition: "center 65%",
+    group: "classic",
+    animated: false,
+  },
+];
+
+// Banner Trang chủ & Đăng nhập giữ 8 cảnh tối giản gọn gàng
+const BANNER_SCENES = CAMP_SCENES.filter((s) => s.group === "minimal").slice(0, 8);
+
+const STORAGE_KEY = "traveldogs:minimal-pixel-scene-v2";
+const SCENE_CHANGE_EVENT = "traveldogs:camp-scene-change";
+const BACKDROP_OVERRIDE_EVENT = "traveldogs:backdrop-override";
+
+let activeBackdropOverride: CampSceneId | null = null;
+
+/**
+ * Đặt tạm thời nền toàn trang theo Thumbnail của Project đang mở.
+ * Truyền `null` khi rời Project để quay về cảnh nền mặc định ở Trang chủ.
+ */
+export function setProjectBackdropScene(sceneId: CampSceneId | null) {
+  activeBackdropOverride = sceneId;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<CampSceneId | null>(BACKDROP_OVERRIDE_EVENT, {
+        detail: sceneId,
+      })
+    );
+  }
+}
+
+export function resolveTripScene(
+  thumbnail?: string | null,
+  icon?: string | null,
+  index = 0
+): CampSceneOption {
+  if (thumbnail) {
+    const exact = CAMP_SCENES.find((s) => s.id === thumbnail);
+    if (exact) return exact;
+  }
+  if (icon === "tent" || icon === "🏕️") return CAMP_SCENES[0];
+  if (icon === "waves" || icon === "anchor" || icon === "🏖️") return CAMP_SCENES[3];
+  if (icon === "trees" || icon === "🌿") return CAMP_SCENES[4];
+  if (icon === "fire") return CAMP_SCENES[7];
+  if (icon === "mountain" || icon === "⛰️") return CAMP_SCENES[2];
+  if (icon === "compass" || icon === "camera") return CAMP_SCENES[5];
+  if (icon === "plane" || icon === "✈️") return CAMP_SCENES[1];
+  return BANNER_SCENES[index % BANNER_SCENES.length];
+}
+
+function readSavedScene(fallback: CampSceneId): CampSceneId {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY) as CampSceneId | null;
+    if (saved && CAMP_SCENES.some((s) => s.id === saved)) {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+/**
+ * Banner hình nền động Pixel Art tối giản trên Trang chủ & Đăng nhập.
+ */
+export function LakesideCampBanner({
+  className,
+  compact = false,
+  interactive = true,
+  defaultScene = "lakeside-camp",
+}: {
+  className?: string;
+  compact?: boolean;
+  interactive?: boolean;
+  defaultScene?: CampSceneId;
+}) {
+  const [sceneId, setSceneId] = useState<CampSceneId>(defaultScene);
+
+  useEffect(() => {
+    if (!interactive) return;
+    setSceneId(readSavedScene(defaultScene));
+    const onSync = (e: Event) => {
+      const next = (e as CustomEvent<CampSceneId>).detail;
+      if (next && CAMP_SCENES.some((s) => s.id === next)) {
+        setSceneId(next);
+      }
+    };
+    window.addEventListener(SCENE_CHANGE_EVENT, onSync);
+    return () => window.removeEventListener(SCENE_CHANGE_EVENT, onSync);
+  }, [interactive, defaultScene]);
+
+  function handleSelectScene(id: CampSceneId) {
+    setSceneId(id);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, id);
+      window.dispatchEvent(new CustomEvent(SCENE_CHANGE_EVENT, { detail: id }));
+    } catch {
+      // ignore
+    }
+  }
+
+  const current =
+    CAMP_SCENES.find((s) => s.id === sceneId) ?? CAMP_SCENES[0];
+
+  return (
+    <div
+      className={cn(
+        "relative w-full overflow-hidden border-2 border-[#162920] bg-[#233d32] select-none",
+        compact ? "h-40 sm:h-44" : "h-48 sm:h-60",
+        className
+      )}
+    >
+      <img
+        src={current.image}
+        alt={`Hình nền động pixel art tối giản — ${current.label}`}
+        style={{ objectPosition: current.objectPosition }}
+        className="h-full w-full object-cover pixelated block"
+      />
+
+      {interactive && (
+        <>
+          {/* Mobile (< md): Dropdown pixel RPG gọn gàng không che banner */}
+          <div className="absolute top-2.5 right-2.5 md:hidden">
+            <PixelSelect
+              ariaLabel="Chọn hình nền động"
+              variant="pine"
+              size="sm"
+              align="right"
+              className="w-auto min-w-[126px]"
+              value={
+                BANNER_SCENES.some((s) => s.id === sceneId)
+                  ? sceneId
+                  : BANNER_SCENES[0].id
+              }
+              onValueChange={(val) => handleSelectScene(val as CampSceneId)}
+              options={BANNER_SCENES.map((s) => ({
+                value: s.id,
+                label: s.label,
+              }))}
+            />
+          </div>
+
+          {/* Desktop (>= md): Thanh chọn nhanh 1 hàng */}
+          <div className="hidden md:flex absolute top-2.5 right-2.5 max-w-[92%] flex-wrap justify-end items-center gap-1 rounded-none border-2 border-[#162920] bg-[#233d32]/95 p-1 shadow-[3px_3px_0_#162920]">
+            {BANNER_SCENES.map((s) => {
+              const active = s.id === sceneId;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => handleSelectScene(s.id)}
+                  className={cn(
+                    "rounded-none px-2 py-0.5 text-[10px] font-bold transition cursor-pointer",
+                    active
+                      ? "bg-[#f2c068] text-[#241d18] shadow-[inset_1px_1px_0_#fff1cc]"
+                      : "text-[#f6f1e3] hover:bg-[#182d24]"
+                  )}
+                >
+                  {s.label}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Hình nền động Pixel Art toàn trang mờ nhẹ (blur-[3px]):
+ * - Khi mở một Project (/trips/[id]), tự động hiển thị đúng Thumbnail của Project đó.
+ * - Ở Trang chủ / Đăng nhập / Admin, tự đồng bộ theo bối cảnh người dùng chọn trên banner.
+ */
+export function PixelCampBackdrop() {
+  const [globalSceneId, setGlobalSceneId] = useState<CampSceneId>("lakeside-camp");
+  const [overrideSceneId, setOverrideSceneId] = useState<CampSceneId | null>(
+    () => activeBackdropOverride
+  );
+
+  useEffect(() => {
+    setGlobalSceneId(readSavedScene("lakeside-camp"));
+    setOverrideSceneId(activeBackdropOverride);
+
+    const onSync = (e: Event) => {
+      const next = (e as CustomEvent<CampSceneId>).detail;
+      if (next && CAMP_SCENES.some((s) => s.id === next)) {
+        setGlobalSceneId(next);
+      }
+    };
+    const onOverride = (e: Event) => {
+      const next = (e as CustomEvent<CampSceneId | null>).detail;
+      if (next && CAMP_SCENES.some((s) => s.id === next)) {
+        setOverrideSceneId(next);
+      } else {
+        setOverrideSceneId(null);
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY) {
+        setGlobalSceneId(readSavedScene("lakeside-camp"));
+      }
+    };
+
+    window.addEventListener(SCENE_CHANGE_EVENT, onSync);
+    window.addEventListener(BACKDROP_OVERRIDE_EVENT, onOverride);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(SCENE_CHANGE_EVENT, onSync);
+      window.removeEventListener(BACKDROP_OVERRIDE_EVENT, onOverride);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  const effectiveId = overrideSceneId ?? globalSceneId;
+  const current =
+    CAMP_SCENES.find((s) => s.id === effectiveId) ?? CAMP_SCENES[0];
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
+    >
+      <img
+        src={current.image}
+        alt=""
+        style={{ objectPosition: current.objectPosition }}
+        className="h-full w-full object-cover pixelated scale-[1.04] blur-[3px]"
+      />
+      <div className="absolute inset-0 bg-[#f3ede0]/45" />
+    </div>
+  );
+}
+
+/**
+ * Thumbnail Pixel Art cho từng thẻ Project du lịch trên Trang chủ.
+ */
+export function TripPixelThumbnail({
+  thumbnail,
+  icon,
+  index = 0,
+  className,
+}: {
+  thumbnail?: string | null;
+  icon?: string | null;
+  index?: number;
+  className?: string;
+}) {
+  const picked = resolveTripScene(thumbnail, icon, index);
+
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "relative h-28 w-full overflow-hidden border-b-2 border-[#241d18] bg-[#233d32] select-none",
+        className
+      )}
+    >
+      <img
+        src={picked.image}
+        alt=""
+        style={{ objectPosition: picked.objectPosition }}
+        className="h-full w-full object-cover pixelated transition-transform duration-500 group-hover:scale-105"
+      />
+    </div>
+  );
+}
+
+/**
+ * Bộ chọn Thumbnail Pixel Art đầy đủ 19 bối cảnh (Tối giản động · Chi tiết động · Pixel cổ điển)
+ * dùng trong Cài đặt Project (Nhóm & Mời) và form Tạo Project mới.
+ */
+export function TripThumbnailPicker({
+  value,
+  onChange,
+}: {
+  value: string | null | undefined;
+  onChange: (sceneId: CampSceneId) => void;
+}) {
+  const [groupFilter, setGroupFilter] = useState<"all" | CampSceneGroup>("all");
+
+  const filtered =
+    groupFilter === "all"
+      ? CAMP_SCENES
+      : CAMP_SCENES.filter((s) => s.group === groupFilter);
+
+  const counts = {
+    all: CAMP_SCENES.length,
+    minimal: CAMP_SCENES.filter((s) => s.group === "minimal").length,
+    detailed: CAMP_SCENES.filter((s) => s.group === "detailed").length,
+    classic: CAMP_SCENES.filter((s) => s.group === "classic").length,
+  };
+
+  return (
+    <div className="space-y-2.5">
+      {/* Bộ lọc nhóm ảnh Pixel Art */}
+      <div className="flex flex-wrap gap-1.5">
+        {(
+          [
+            { id: "all", label: `Tất cả (${counts.all})` },
+            { id: "minimal", label: `Tối giản động (${counts.minimal})` },
+            { id: "detailed", label: `Chi tiết động (${counts.detailed})` },
+            { id: "classic", label: `Pixel cổ điển (${counts.classic})` },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setGroupFilter(tab.id)}
+            className={cn(
+              "rounded-none border-2 px-2.5 py-1 text-[11px] font-bold transition cursor-pointer",
+              groupFilter === tab.id
+                ? "border-[#162920] bg-[#233d32] text-[#f2c068] shadow-[2px_2px_0_#162920]"
+                : "border-[#241d18]/40 bg-[#fffdf7] text-bamboo-700 hover:border-[#241d18] hover:text-bamboo-950"
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Lưới preview trực quan */}
+      <div className="grid max-h-[300px] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
+        {filtered.map((scene) => {
+          const selected = value === scene.id;
+          return (
+            <button
+              key={scene.id}
+              type="button"
+              onClick={() => onChange(scene.id)}
+              className={cn(
+                "group relative overflow-hidden rounded-none border-2 text-left transition cursor-pointer",
+                selected
+                  ? "border-[#b94e2a] shadow-[3px_3px_0_#241d18]"
+                  : "border-[#241d18]/60 hover:border-[#241d18]"
+              )}
+            >
+              <div className="relative h-16 w-full overflow-hidden bg-[#233d32]">
+                <img
+                  src={scene.image}
+                  alt={scene.label}
+                  style={{ objectPosition: scene.objectPosition }}
+                  className="h-full w-full object-cover pixelated"
+                />
+                {selected ? (
+                  <span className="absolute top-1 right-1 rounded border border-[#162920] bg-[#f2c068] px-1.5 py-0.5 text-[9px] font-bold text-[#241d18]">
+                    Đang chọn
+                  </span>
+                ) : (
+                  scene.animated && (
+                    <span className="absolute top-1 left-1 rounded bg-[#162920]/75 px-1 py-0.5 text-[8px] font-bold text-[#f6f1e3]">
+                      GIF
+                    </span>
+                  )
+                )}
+              </div>
+              <div
+                className={cn(
+                  "px-2 py-1.5 text-[11px] font-bold truncate",
+                  selected
+                    ? "bg-[#233d32] text-[#f6f1e3]"
+                    : "bg-[#fffdf7] text-bamboo-950"
+                )}
+              >
+                {scene.label}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

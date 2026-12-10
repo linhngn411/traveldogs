@@ -1,181 +1,49 @@
-# 🐾 TravelDogs
+# 🐶 TravelDogs 2.0 (Local-First · Mobile & Desktop)
 
-> Your adventure companion — plan, explore, create.
-
-## 📁 Project Structure
-
-```
-traveldogs/
-├── index.html          # Main shell (HTML only, no inline logic)
-├── styles/
-│   └── main.css        # All styles (bamboo theme)
-├── js/
-│   └── app.js          # All app logic
-├── data/
-│   └── trips.json      # ← ALL trip data lives here
-└── README.md
-```
+Ứng dụng web du lịch nhóm **hoàn toàn độc lập**, không phụ thuộc Google/Gmail OAuth hay bất kỳ dịch vụ bên ngoài nào ở môi trường local.
 
 ---
 
-## 🚀 Running locally
+## ✨ Điểm nổi bật
 
-Because the app fetches `trips.json` via `fetch()`, you **cannot** open `index.html` directly as a `file://` URL — the browser will block the request.
+- **1 Admin duy nhất & Phân quyền theo từng Project du lịch:**
+  - Loại bỏ hoàn toàn đăng nhập Google/Gmail — sử dụng tài khoản nội bộ (**Tên đăng nhập + Mật khẩu** băm `scrypt`, session HTTP-Only Cookie).
+  - Admin quản lý toàn bộ tài khoản tại `/admin`: tạo tài khoản, reset mật khẩu, khóa/mở khóa, và **tích chọn chính xác từng Project du lịch** cùng vai trò (`Chủ Project / Cộng tác / Chỉ xem`).
+  - Tài khoản thường **chỉ thấy và chỉ truy cập được đúng các Project được cấp phép**.
+- **Môi trường Local hoàn chỉnh 100% không cần dịch vụ bên ngoài:**
+  - **Database:** SQLite tích hợp sẵn của Node 22 (`node:sqlite`) lưu tại `.local-data/traveldogs.sqlite` (tự khởi tạo bảng, tài khoản `admin / admin123`, và 1 Project mẫu *🌿 Chó đi Đà Lạt*).
+  - **Kho hóa đơn & hình ảnh riêng tư:** Lưu cục bộ tại `.local-data/uploads/`, chỉ stream qua endpoint có kiểm tra session + quyền Project (`/api/trips/[tripId]/attachments/[id]`).
+  - **Realtime Collab nội bộ:** Server-Sent Events (`/api/trips/[tripId]/events`) đồng bộ tức thì giữa nhiều tab/thiết bị.
+  - **Google Maps nhúng trực tiếp ngay trong app (không cần API Key):** Hiển thị bản đồ Google Maps thật (có Bản đồ đường phố / Vệ tinh, tìm kiếm trực tiếp mọi địa điểm trên Google Maps, lưu địa điểm vào Project, tự tách tọa độ khi dán link Google Maps; và tự nâng cấp lên Google Maps JS SDK đa-marker nếu bạn thêm API key).
+- **Mobile-First PWA & Desktop Split-View:**
+  - Điện thoại: Bottom Navigation Bar, Bottom Sheet kéo vuốt 1 tay, chụp & nén ảnh hóa đơn từ camera, cài PWA + xem lịch trình offline.
+  - Desktop: Top Navigation Bar, **Split-View Lịch trình + Bản đồ song song**, Modal Dialog giữa màn hình, Dashboard Chi phí & Nhóm 2 cột.
 
-Use any static server:
+---
+
+## 🚀 Chạy Local ngay trong 2 lệnh (không cần cấu hình ngoài)
+
+Yêu cầu **Node.js >= 22.5** (để dùng `node:sqlite` tích hợp sẵn).
 
 ```bash
-# Option 1 — Node
-npx serve .
-
-# Option 2 — Python
-python3 -m http.server 8080
-
-# Option 3 — VS Code Live Server extension
+npm install
+npm run dev
 ```
 
-Then open `http://localhost:3000` (or whichever port).
+Mở trình duyệt tại **`http://localhost:3000`**:
+- **Tên đăng nhập Admin mặc định:** `admin`
+- **Mật khẩu mặc định:** `admin123`
+- Sau khi đăng nhập, bấm nút **Phân quyền** (`/admin`) để tạo tài khoản cho bạn bè và cấp quyền truy cập cho từng Project du lịch!
+
+*(Muốn đổi tài khoản Admin khởi tạo trước khi chạy lần đầu, copy `.env.example` thành `.env.local` và sửa `ADMIN_USERNAME` / `ADMIN_PASSWORD` rồi xóa `.local-data/` nếu đã tạo trước đó).*
 
 ---
 
-## 🌐 GitHub Pages deployment
+## 🧪 Kiểm thử & Build
 
-1. Push this folder to a GitHub repo (e.g. `traveldogs`)
-2. Go to **Settings → Pages → Source: `main` branch, root `/`**
-3. Save → your app is live at `https://<username>.github.io/traveldogs`
-
----
-
-## 📄 trips.json — Full Schema
-
-```jsonc
-{
-  "trips": [
-    {
-      // ── Trip metadata ──────────────────────────────
-      "id": "dalat-2025", // unique string ID
-      "name": "🌿 Đà Lạt Trip", // display name (emoji OK)
-      "emoji": "🌿", // card banner emoji
-      "dates": "March 13–15, 2025", // human-readable date range
-      "persons": 4, // number of travellers
-      "departDate": "2025-03-13T00:00:00", // ISO date for countdown (null = no countdown)
-      "placeholder": false, // true = greyed-out "coming soon" card
-
-      // ── Days array ─────────────────────────────────
-      "days": [
-        {
-          "id": "day-1", // unique string ID
-          "label": "Day 1 – Đà Lạt", // tab label
-          "date": "March 13", // sub-label shown on timeline header
-
-          // ── Timeline items ──────────────────────────
-          "items": [
-            {
-              "id": "d1_1", // unique string ID
-              "time": "08:00", // 24h time string (for sorting)
-              "timeLabel": "8:00 AM", // display label
-
-              "task": "Ăn sáng", // short activity title
-              "type": "food", // see Type values below
-
-              // From location (always required)
-              "from": {
-                "name": "Mì quảng Dì Út",
-                "lat": 11.9455,
-                "lng": 108.4362,
-                "mapUrl": "https://maps.app.goo.gl/...", // or null
-              },
-
-              // To location (null if single-point activity)
-              "to": {
-                "name": "Quảng trường Lâm Viên",
-                "lat": 11.9358,
-                "lng": 108.4416,
-                "mapUrl": "https://maps.app.goo.gl/...", // or null
-              },
-              // ↑ set "to": null for single-location items
-
-              "transport": "Xe máy", // free text: Grab, Đi bộ, Xe khách…
-
-              // Cost object — set to null if no cost info
-              "cost": {
-                "total": 200000, // total for the group (VND)
-                "perPerson": 50000, // per person (VND), null if N/A
-                "note": "50k/phần", // free text note about the cost
-              },
-
-              "note": "Nếu nghỉ bán thì...", // optional tip / note
-              "preBook": false, // true = show "⚠️ Cần đặt trước" badge
-
-              // Content array — for future photo/video upload feature
-              // Each item: { "type": "image"|"video"|"link", "url": "...", "caption": "..." }
-              "content": [],
-            },
-            // … more items
-          ],
-        },
-        // … more days
-      ],
-    },
-    // … more trips
-  ],
-}
+```bash
+npm run typecheck   # Kiểm tra TypeScript
+npm run lint        # Kiểm tra ESLint
+npm test            # Chạy unit tests (chia tiền + băm mật khẩu scrypt)
+npm run build       # Build production Next.js
 ```
-
----
-
-## 🏷️ Item `type` values
-
-| Value    | Badge colour | Meaning               |
-| -------- | ------------ | --------------------- |
-| `travel` | Blue         | Transport / moving    |
-| `food`   | Yellow       | Eating / drinking     |
-| `photo`  | Red          | Check-in / content    |
-| `hotel`  | Teal         | Hotel / accommodation |
-| `shop`   | Purple       | Shopping              |
-| `coffee` | Brown        | Café                  |
-| `night`  | Dark blue    | Night activity        |
-| `sleep`  | Grey-blue    | Sleep / rest          |
-
----
-
-## ➕ Adding a new day or activity
-
-**New activity** — add an object to the `items` array of the correct day:
-
-```json
-{
-  "id": "d1_18",
-  "time": "09:00",
-  "timeLabel": "9:00 AM",
-  "task": "Tên hoạt động",
-  "type": "photo",
-  "from": {
-    "name": "Tên địa điểm",
-    "lat": 11.94,
-    "lng": 108.44,
-    "mapUrl": null
-  },
-  "to": null,
-  "transport": "Xe máy",
-  "cost": { "total": 0, "perPerson": 0, "note": "" },
-  "note": "",
-  "preBook": false,
-  "content": []
-}
-```
-
-**New day** — add an object to the `days` array:
-
-```json
-{
-  "id": "day-2",
-  "label": "Day 2 – Đà Lạt",
-  "date": "March 14",
-  "items": [
-    /* ... */
-  ]
-}
-```
-
-**New trip** — add a full trip object to the `trips` array.
