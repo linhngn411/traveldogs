@@ -59,18 +59,32 @@ export default async function HomePage() {
   }
 
   if (user.system_role === "admin") {
-    const rows = await db.queryAll<Trip>(
-      "SELECT * FROM trips ORDER BY created_at DESC"
+    const rows = await db.queryAll<
+      Trip & { member_role: TripRole | null; joined_at: string | null }
+    >(
+      `SELECT t.*, tm.role as member_role, tm.joined_at
+       FROM trips t
+       LEFT JOIN trip_members tm ON tm.trip_id = t.id AND tm.user_id = ?
+       ORDER BY t.created_at DESC`,
+      [user.id]
     );
 
-    trips = rows.map((trip) => ({
-      role: "owner" as TripRole,
-      joined_at: trip.created_at,
-      members: membersByTripId.get(trip.id) ?? [],
+    trips = rows.map((r) => ({
+      role: (r.member_role ?? "viewer") as TripRole,
+      joined_at: r.joined_at ?? r.created_at,
+      members: membersByTripId.get(r.id) ?? [],
       trip: {
-        ...trip,
-        thumbnail: trip.thumbnail ?? null,
-        budget_vnd: Number(trip.budget_vnd ?? 0),
+        id: r.id,
+        name: r.name,
+        emoji: r.emoji,
+        thumbnail: r.thumbnail ?? null,
+        description: r.description,
+        start_date: r.start_date,
+        end_date: r.end_date,
+        budget_vnd: Number(r.budget_vnd ?? 0),
+        created_by: r.created_by,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
       },
     }));
   } else {

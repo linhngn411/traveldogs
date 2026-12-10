@@ -134,8 +134,8 @@ export async function PATCH(
     await db.batch(statements);
   }
 
-  // Cập nhật danh sách Project được phép truy cập cho tài khoản thành viên thường
-  if (d.projects !== undefined && nextRole !== "admin") {
+  // Cập nhật danh sách Project tham gia nếu được truyền lên
+  if (d.projects !== undefined) {
     const previousTrips = await db.queryAll<{ trip_id: string }>(
       "SELECT trip_id FROM trip_members WHERE user_id = ?",
       [userId]
@@ -160,6 +160,12 @@ export async function PATCH(
 
       for (const p of d.projects) {
         if (tripSet.has(p.trip_id)) {
+          if (p.role === "owner") {
+            statements.push({
+              sql: "UPDATE trip_members SET role = 'editor' WHERE trip_id = ? AND role = 'owner' AND user_id != ?",
+              args: [p.trip_id, userId],
+            });
+          }
           statements.push({
             sql: `INSERT INTO trip_members (trip_id, user_id, role, joined_at)
                   VALUES (?, ?, ?, ?)`,

@@ -130,7 +130,7 @@ export async function POST(request: Request) {
   ];
 
   const validTripIds: string[] = [];
-  if (system_role !== "admin" && projects.length > 0) {
+  if (projects.length > 0) {
     const tripIds = projects.map((p) => p.trip_id);
     const placeholders = tripIds.map(() => "?").join(", ");
     const existingTrips = await db.queryAll<{ id: string }>(
@@ -141,6 +141,12 @@ export async function POST(request: Request) {
 
     for (const p of projects) {
       if (tripSet.has(p.trip_id)) {
+        if (p.role === "owner") {
+          statements.push({
+            sql: "UPDATE trip_members SET role = 'editor' WHERE trip_id = ? AND role = 'owner'",
+            args: [p.trip_id],
+          });
+        }
         statements.push({
           sql: `INSERT OR REPLACE INTO trip_members (trip_id, user_id, role, joined_at)
                 VALUES (?, ?, ?, ?)`,

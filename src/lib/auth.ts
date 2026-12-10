@@ -145,8 +145,10 @@ export async function requireAdmin() {
 
 /**
  * Kiểm tra quyền truy cập theo từng Project du lịch:
- * - Admin hệ thống luôn có quyền owner với mọi Project.
- * - Tài khoản thường CHỈ được truy cập Project có trong `trip_members` với role được cấp.
+ * - Nếu tài khoản (kể cả Admin hay User thường) có trong `trip_members`: áp dụng ĐÚNG vai trò `owner` / `editor` / `viewer` trong Project đó.
+ * - Nếu chưa nằm trong `trip_members`:
+ *   + Admin hệ thống vẫn có quyền XEM (`viewer`) tất cả Project.
+ *   + User thường không được truy cập Project chưa tham gia.
  */
 export async function requireTripRole(
   tripId: string,
@@ -177,44 +179,47 @@ export async function requireTripRole(
     };
   }
 
-  if (user.system_role === "admin") {
-    const adminRole: TripRole = "owner";
-    if (!allowedRoles.includes(adminRole)) {
-      return {
-        error: "Không đủ quyền",
-        status: 403 as const,
-        user,
-        role: adminRole,
-      };
-    }
-    return { error: null, status: 200 as const, user, role: adminRole };
-  }
-
   const membership = await db.queryOne<{ role: string }>(
     "SELECT role FROM trip_members WHERE trip_id = ? AND user_id = ? LIMIT 1",
     [tripId, user.id]
   );
 
-  if (!membership) {
-    return {
-      error: "Tài khoản của bạn chưa được cấp quyền truy cập Project này",
-      status: 403 as const,
-      user,
-      role: null,
-    };
+  if (membership) {
+    const role = membership.role as TripRole;
+    if (!allowedRoles.includes(role)) {
+      return {
+        error:
+          role === "viewer"
+            ? "Bạn chỉ có quyền xem trong Project này"
+            : "Chỉ Chủ Project mới có quyền thực hiện thao tác này",
+        status: 403 as const,
+        user,
+        role,
+      };
+    }
+    return { error: null, status: 200 as const, user, role };
   }
 
-  const role = membership.role as TripRole;
-  if (!allowedRoles.includes(role)) {
-    return {
-      error: "Bạn không có quyền chỉnh sửa trong Project này",
-      status: 403 as const,
-      user,
-      role,
-    };
+  if (user.system_role === "admin") {
+    const viewOnlyRole: TripRole = "viewer";
+    if (!allowedRoles.includes(viewOnlyRole)) {
+      return {
+        error:
+          "Bạn chưa tham gia Project này nên chỉ có quyền xem (Chủ Project cần thêm bạn vào nhóm để chỉnh sửa)",
+        status: 403 as const,
+        user,
+        role: viewOnlyRole,
+      };
+    }
+    return { error: null, status: 200 as const, user, role: viewOnlyRole };
   }
 
-  return { error: null, status: 200 as const, user, role };
+  return {
+    error: "Tài khoản của bạn chưa được cấp quyền truy cập Project này",
+    status: 403 as const,
+    user,
+    role: null,
+  };
 }
 
 export async function loadTripWorkspaceData(
@@ -256,7 +261,7 @@ export async function loadTripWorkspaceData(
        FROM trip_members tm
        JOIN users u ON u.id = tm.user_id
        WHERE tm.trip_id = ?
-       ORDER BY tm.joined_at ASC`,
+       ORDER BY CASE WHEN tm.role = 'owner' THEN 0 ELSE 1 END, tm.joined_at ASC`,
       [tripId]
     ),
     db.queryAll<TripDay>(

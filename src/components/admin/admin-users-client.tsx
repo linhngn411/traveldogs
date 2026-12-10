@@ -140,13 +140,10 @@ export function AdminUsersClient({
     e.preventDefault();
     try {
       setCreating(true);
-      const projects =
-        newSystemRole === "admin"
-          ? []
-          : Object.entries(newAssignments).map(([trip_id, role]) => ({
-              trip_id,
-              role,
-            }));
+      const projects = Object.entries(newAssignments).map(([trip_id, role]) => ({
+        trip_id,
+        role,
+      }));
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -219,11 +216,9 @@ export function AdminUsersClient({
       if (!isSelf && editSystemRole !== editingUser.system_role) {
         payload.system_role = editSystemRole;
       }
-      if (editSystemRole !== "admin") {
-        payload.projects = Object.entries(editAssignments).map(
-          ([trip_id, role]) => ({ trip_id, role })
-        );
-      }
+      payload.projects = Object.entries(editAssignments).map(
+        ([trip_id, role]) => ({ trip_id, role })
+      );
 
       const res = await fetch(`/api/admin/users/${editingUser.id}`, {
         method: "PATCH",
@@ -465,17 +460,19 @@ export function AdminUsersClient({
                   </div>
 
                   {/* Quyền truy cập Project */}
-                  <div className="border-t border-bamboo-100 pt-2.5">
-                    {isAdmin ? (
-                      <p className="text-xs text-bamboo-700">
-                        Toàn quyền quản trị tất cả <strong>{trips.length}</strong>{" "}
-                        Project du lịch và tạo/phân quyền tài khoản.
+                  <div className="border-t border-bamboo-100 pt-2.5 space-y-1.5">
+                    {isAdmin && (
+                      <p className="text-[11px] font-semibold text-[#2e5b45]">
+                        Quản trị tài khoản &amp; có thể xem tất cả{" "}
+                        <strong>{trips.length}</strong> Project trong hệ thống.
                       </p>
-                    ) : u.projects.length === 0 ? (
-                      <p className="text-xs italic text-amber-800">
-                        Chưa được cấp quyền truy cập Project nào (tài khoản này
-                        sẽ thấy danh sách trống).
-                      </p>
+                    )}
+                    {u.projects.length === 0 ? (
+                      !isAdmin && (
+                        <p className="text-xs italic text-amber-800">
+                          Chưa tham gia Project nào (có thể tự tạo Project mới hoặc chờ Chủ Project mời).
+                        </p>
+                      )
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
                         {u.projects.map((p) => (
@@ -573,10 +570,10 @@ export function AdminUsersClient({
                 )}
               >
                 <span className="text-xs font-extrabold text-bamboo-950">
-                  Thành viên / Cộng tác
+                  Tài khoản thường (User)
                 </span>
                 <span className="text-[11px] text-bamboo-600 leading-snug">
-                  Chỉ vào các Project được chọn bên dưới
+                  Tự tạo &amp; làm chủ Project; chỉ xem Project đã tham gia
                 </span>
               </button>
 
@@ -595,7 +592,7 @@ export function AdminUsersClient({
                   Quản trị viên (Admin)
                 </span>
                 <span className="text-[11px] text-bamboo-600 leading-snug">
-                  Toàn quyền tạo Project &amp; quản lý tài khoản
+                  Quản lý tài khoản &amp; xem được tất cả Project
                 </span>
               </button>
             </div>
@@ -612,90 +609,90 @@ export function AdminUsersClient({
             />
           </div>
 
-          {newSystemRole === "admin" ? (
+          {newSystemRole === "admin" && (
             <div className="border-2 border-[#241d18] bg-[#e7f1ea] p-3 text-xs text-[#233d32] shadow-[2px_2px_0_#241d18]">
               <p className="font-bold flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-[#2e5b45] shrink-0" />
-                Tài khoản Admin có toàn quyền hệ thống
+                Quyền của Admin hệ thống
               </p>
               <p className="mt-1 text-bamboo-700 leading-relaxed">
-                Tự động có quyền <strong>Chủ Project</strong> ở tất cả{" "}
-                <strong>{trips.length}</strong> Project hiện tại &amp; tương lai,
-                tạo Project mới và quản lý tài khoản khác.
+                Được quản lý tài khoản và <strong>xem</strong> tất cả{" "}
+                <strong>{trips.length}</strong> Project. Quyền chỉnh sửa / làm chủ
+                trong từng Project vẫn do Chủ Project quyết định (hoặc chọn sẵn bên dưới).
               </p>
             </div>
-          ) : (
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-bamboo-600">
-                Cho phép truy cập các Project du lịch:
-              </label>
-              {trips.length === 0 ? (
-                <p className="text-xs text-bamboo-600">
-                  Chưa có Project nào. Bạn có thể cấp quyền sau khi tạo Project.
-                </p>
-              ) : (
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                  {trips.map((t) => {
-                    const assignedRole = newAssignments[t.id];
-                    const checked = Boolean(assignedRole);
-                    return (
-                      <div
-                        key={t.id}
-                        className={cn(
-                          "flex items-center justify-between gap-2 rounded-none border-2 p-3 transition",
-                          checked
-                            ? "border-[#241d18] bg-bamboo-100/70"
-                            : "border-bamboo-200 bg-white"
-                        )}
-                      >
-                        <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              toggleAssignment(
-                                newAssignments,
-                                setNewAssignments,
-                                t.id
-                              )
-                            }
-                            className="h-5 w-5 accent-bamboo-800"
-                          />
-                          <span className="flex items-center gap-1.5 truncate text-sm font-bold text-bamboo-950">
-                            <TripIcon icon={t.emoji} className="h-4 w-4 shrink-0 text-bamboo-600" />
-                            <span className="truncate">{t.name}</span>
-                          </span>
-                        </label>
-
-                        {checked && (
-                          <PixelSelect
-                            size="sm"
-                            align="right"
-                            ariaLabel={`Quyền cho ${t.name}`}
-                            className="w-[126px] shrink-0"
-                            value={assignedRole}
-                            onValueChange={(val) =>
-                              setAssignmentRole(
-                                newAssignments,
-                                setNewAssignments,
-                                t.id,
-                                val as TripRole
-                              )
-                            }
-                            options={[
-                              { value: "editor", label: "Cộng tác" },
-                              { value: "viewer", label: "Chỉ xem" },
-                              { value: "owner", label: "Chủ Project" },
-                            ]}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
           )}
+
+          <div className="space-y-2">
+            <label className="text-xs font-semibold text-bamboo-600">
+              Tham gia sẵn các Project du lịch (tùy chọn):
+            </label>
+            {trips.length === 0 ? (
+              <p className="text-xs text-bamboo-600">
+                Chưa có Project nào. Tài khoản vẫn có thể tự tạo Project mới sau khi đăng nhập.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {trips.map((t) => {
+                  const assignedRole = newAssignments[t.id];
+                  const checked = Boolean(assignedRole);
+                  return (
+                    <div
+                      key={t.id}
+                      className={cn(
+                        "flex items-center justify-between gap-2 rounded-none border-2 p-3 transition",
+                        checked
+                          ? "border-[#241d18] bg-bamboo-100/70"
+                          : "border-bamboo-200 bg-white"
+                      )}
+                    >
+                      <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            toggleAssignment(
+                              newAssignments,
+                              setNewAssignments,
+                              t.id
+                            )
+                          }
+                          className="h-5 w-5 accent-bamboo-800"
+                        />
+                        <span className="flex items-center gap-1.5 truncate text-sm font-bold text-bamboo-950">
+                          <TripIcon icon={t.emoji} className="h-4 w-4 shrink-0 text-bamboo-600" />
+                          <span className="truncate">{t.name}</span>
+                        </span>
+                      </label>
+
+                      {checked && (
+                        <PixelSelect
+                          size="sm"
+                          align="right"
+                          ariaLabel={`Quyền cho ${t.name}`}
+                          className="w-[126px] shrink-0"
+                          value={assignedRole}
+                          onValueChange={(val) =>
+                            setAssignmentRole(
+                              newAssignments,
+                              setNewAssignments,
+                              t.id,
+                              val as TripRole
+                            )
+                          }
+                          options={[
+                            { value: "editor", label: "Cộng tác" },
+                            { value: "viewer", label: "Chỉ xem" },
+                            { value: "owner", label: "Chủ Project" },
+                          ]}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <Button type="submit" size="lg" className="w-full" disabled={creating}>
             {creating ? (
@@ -798,76 +795,76 @@ export function AdminUsersClient({
               />
             </div>
 
-            {editSystemRole !== "admin" ? (
-              <div className="space-y-2">
-                <label className="text-xs font-semibold text-bamboo-600">
-                  Quyền truy cập theo từng Project du lịch:
-                </label>
-                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                  {trips.map((t) => {
-                    const assignedRole = editAssignments[t.id];
-                    const checked = Boolean(assignedRole);
-                    return (
-                      <div
-                        key={t.id}
-                        className={cn(
-                          "flex items-center justify-between gap-2 rounded-none border-2 p-3 transition",
-                          checked
-                            ? "border-[#241d18] bg-bamboo-100/70"
-                            : "border-bamboo-200 bg-white"
-                        )}
-                      >
-                        <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              toggleAssignment(
-                                editAssignments,
-                                setEditAssignments,
-                                t.id
-                              )
-                            }
-                            className="h-5 w-5 accent-bamboo-800"
-                          />
-                          <span className="flex items-center gap-1.5 truncate text-sm font-bold text-bamboo-950">
-                            <TripIcon icon={t.emoji} className="h-4 w-4 shrink-0 text-bamboo-600" />
-                            <span className="truncate">{t.name}</span>
-                          </span>
-                        </label>
-
-                        {checked && (
-                          <PixelSelect
-                            size="sm"
-                            align="right"
-                            ariaLabel={`Quyền cho ${t.name}`}
-                            className="w-[126px] shrink-0"
-                            value={assignedRole}
-                            onValueChange={(val) =>
-                              setAssignmentRole(
-                                editAssignments,
-                                setEditAssignments,
-                                t.id,
-                                val as TripRole
-                              )
-                            }
-                            options={[
-                              { value: "editor", label: "Cộng tác" },
-                              { value: "viewer", label: "Chỉ xem" },
-                              { value: "owner", label: "Chủ Project" },
-                            ]}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
+            {editSystemRole === "admin" && (
               <div className="border-2 border-[#241d18] bg-[#e7f1ea] p-3 text-xs text-[#233d32]">
-                Tài khoản Admin tự động có toàn quyền trên tất cả Project du lịch.
+                Admin luôn có thể <strong>xem</strong> mọi Project. Tích chọn bên dưới nếu muốn tài khoản này tham gia trực tiếp (chỉnh sửa / chia tiền / làm chủ) trong Project cụ thể.
               </div>
             )}
+
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-bamboo-600">
+                Vai trò tham gia theo từng Project du lịch:
+              </label>
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {trips.map((t) => {
+                  const assignedRole = editAssignments[t.id];
+                  const checked = Boolean(assignedRole);
+                  return (
+                    <div
+                      key={t.id}
+                      className={cn(
+                        "flex items-center justify-between gap-2 rounded-none border-2 p-3 transition",
+                        checked
+                          ? "border-[#241d18] bg-bamboo-100/70"
+                          : "border-bamboo-200 bg-white"
+                      )}
+                    >
+                      <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            toggleAssignment(
+                              editAssignments,
+                              setEditAssignments,
+                              t.id
+                            )
+                          }
+                          className="h-5 w-5 accent-bamboo-800"
+                        />
+                        <span className="flex items-center gap-1.5 truncate text-sm font-bold text-bamboo-950">
+                          <TripIcon icon={t.emoji} className="h-4 w-4 shrink-0 text-bamboo-600" />
+                          <span className="truncate">{t.name}</span>
+                        </span>
+                      </label>
+
+                      {checked && (
+                        <PixelSelect
+                          size="sm"
+                          align="right"
+                          ariaLabel={`Quyền cho ${t.name}`}
+                          className="w-[126px] shrink-0"
+                          value={assignedRole}
+                          onValueChange={(val) =>
+                            setAssignmentRole(
+                              editAssignments,
+                              setEditAssignments,
+                              t.id,
+                              val as TripRole
+                            )
+                          }
+                          options={[
+                            { value: "editor", label: "Cộng tác" },
+                            { value: "viewer", label: "Chỉ xem" },
+                            { value: "owner", label: "Chủ Project" },
+                          ]}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
             <Button
               type="submit"
