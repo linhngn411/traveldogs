@@ -30,6 +30,7 @@ import {
 import type { GooglePlaceCandidate, SavedPlace } from "@/types/database";
 import type { GoogleDirectionMode } from "@/lib/google-maps-url";
 import {
+  buildGoogleMapsExternalUrl,
   buildGoogleMapsMultiStopExternalUrl,
 } from "@/lib/google-maps-url";
 import type {
@@ -545,6 +546,11 @@ export function InteractivePinMap({
   const cardSubtitle =
     pinnedCandidate?.address || activeMapPlace?.address || "";
 
+  const activeGoogleMapsUri =
+    pinnedCandidate?.googleMapsUri ??
+    (!myLocation ? activeMapPlace?.google_maps_uri : null) ??
+    null;
+
   const externalUrl =
     hasMultiStop && multiStopRoute
       ? buildGoogleMapsMultiStopExternalUrl(
@@ -553,7 +559,11 @@ export function InteractivePinMap({
         )
       : directionRoute
         ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(directionRoute.originValue)}&destination=${encodeURIComponent(directionRoute.destinationValue)}`
-        : `https://www.google.com/maps/search/?api=1&query=${center.lat},${center.lng}`;
+        : buildGoogleMapsExternalUrl({
+            googleMapsUri: activeGoogleMapsUri,
+            lat: center.lat,
+            lng: center.lng,
+          });
 
   return (
     <div className="relative isolate h-full w-full bg-bamboo-100/40">
