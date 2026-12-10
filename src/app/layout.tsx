@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { PixelCampBackdrop } from "@/components/pixel/lakeside-camp-scene";
 import { MinecraftToaster } from "@/components/ui/minecraft-toaster";
+import { PixelNavigationLoader } from "@/components/ui/pixel-navigation-loader";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -43,6 +44,7 @@ export default function RootLayout({
     <html lang="vi">
       <body className="font-sans antialiased bg-bamboo-50 text-bamboo-950 min-h-[100dvh] relative">
         <PixelCampBackdrop />
+        <PixelNavigationLoader />
         <div className="relative z-10 min-h-[100dvh]">{children}</div>
         <PwaProvider />
         <MinecraftToaster />

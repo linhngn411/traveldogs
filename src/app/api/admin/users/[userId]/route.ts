@@ -11,7 +11,7 @@ export async function PATCH(
   context: { params: Promise<{ userId: string }> }
 ) {
   const auth = await requireAdmin();
-  if (auth.error) {
+  if (auth.error || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
@@ -26,29 +26,67 @@ export async function PATCH(
   }
 
   const db = await getDb();
-  const target = await db.queryOne<{ id: string; system_role: string }>(
-    "SELECT id, system_role FROM users WHERE id = ?",
-    [userId]
-  );
+  const target = await db.queryOne<{
+    id: string;
+    system_role: "admin" | "user";
+    is_active: number;
+  }>("SELECT id, system_role, is_active FROM users WHERE id = ?", [userId]);
 
   if (!target) {
-    return NextResponse.json({ error: "Không tìm thấy tài khoản" }, { status: 404 });
+    return NextResponse.json(
+      { error: "Không tìm thấy tài khoản" },
+      { status: 404 }
+    );
   }
 
   const d = parsed.data;
   const now = new Date().toISOString();
+  const isSelf = target.id === auth.user.id;
+  const nextRole = d.system_role ?? target.system_role;
+  const nextActive =
+    d.is_active !== undefined ? d.is_active : Boolean(target.is_active);
 
-  if (target.system_role === "admin" && d.is_active === false) {
+  // Bảo vệ: không tự khóa hoặc tự hạ quyền Admin đang đăng nhập
+  if (isSelf && d.is_active === false) {
     return NextResponse.json(
-      { error: "Không thể khóa tài khoản Admin duy nhất" },
+      { error: "Không thể tự khóa tài khoản Admin đang đăng nhập" },
       { status: 400 }
     );
+  }
+  if (isSelf && d.system_role === "user") {
+    return NextResponse.json(
+      { error: "Không thể tự hạ quyền tài khoản Admin đang đăng nhập" },
+      { status: 400 }
+    );
+  }
+
+  // Bảo vệ: luôn giữ ít nhất 1 tài khoản Admin đang hoạt động trong hệ thống
+  const wasActiveAdmin =
+    target.system_role === "admin" && Boolean(target.is_active);
+  const willBeActiveAdmin = nextRole === "admin" && nextActive;
+  if (wasActiveAdmin && !willBeActiveAdmin) {
+    const activeAdmins = await db.queryOne<{ cnt: number }>(
+      "SELECT COUNT(*) as cnt FROM users WHERE system_role = 'admin' AND is_active = 1"
+    );
+    if (Number(activeAdmins?.cnt ?? 0) <= 1) {
+      return NextResponse.json(
+        { error: "Phải giữ lại ít nhất 1 tài khoản Admin đang hoạt động" },
+        { status: 400 }
+      );
+    }
   }
 
   if (d.display_name !== undefined) {
     await db.execute(
       "UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?",
       [d.display_name, now, userId]
+    );
+  }
+
+  if (d.system_role !== undefined && d.system_role !== target.system_role) {
+    await db.execute(
+      "UPDATE users SET system_role = ?, updated_at = ? WHERE id = ?",
+      [d.system_role, now, userId]
     );
   }
 
@@ -96,8 +134,8 @@ export async function PATCH(
     await db.batch(statements);
   }
 
-  // Cập nhật danh sách Project được phép truy cập của tài khoản này
-  if (d.projects !== undefined && target.system_role !== "admin") {
+  // Cập nhật danh sách Project được phép truy cập cho tài khoản thành viên thường
+  if (d.projects !== undefined && nextRole !== "admin") {
     const previousTrips = await db.queryAll<{ trip_id: string }>(
       "SELECT trip_id FROM trip_members WHERE user_id = ?",
       [userId]
@@ -154,20 +192,36 @@ export async function DELETE(
 
   const { userId } = await context.params;
   const db = await getDb();
-  const target = await db.queryOne<{ id: string; system_role: string }>(
-    "SELECT id, system_role FROM users WHERE id = ?",
-    [userId]
-  );
+  const target = await db.queryOne<{
+    id: string;
+    system_role: "admin" | "user";
+    is_active: number;
+  }>("SELECT id, system_role, is_active FROM users WHERE id = ?", [userId]);
 
   if (!target) {
-    return NextResponse.json({ error: "Không tìm thấy tài khoản" }, { status: 404 });
+    return NextResponse.json(
+      { error: "Không tìm thấy tài khoản" },
+      { status: 404 }
+    );
   }
 
-  if (target.system_role === "admin") {
+  if (target.id === auth.user.id) {
     return NextResponse.json(
-      { error: "Không thể xóa tài khoản Admin" },
+      { error: "Không thể tự xóa tài khoản Admin đang đăng nhập" },
       { status: 400 }
     );
+  }
+
+  if (target.system_role === "admin" && Boolean(target.is_active)) {
+    const activeAdmins = await db.queryOne<{ cnt: number }>(
+      "SELECT COUNT(*) as cnt FROM users WHERE system_role = 'admin' AND is_active = 1"
+    );
+    if (Number(activeAdmins?.cnt ?? 0) <= 1) {
+      return NextResponse.json(
+        { error: "Không thể xóa tài khoản Admin đang hoạt động cuối cùng" },
+        { status: 400 }
+      );
+    }
   }
 
   const memberTrips = await db.queryAll<{ trip_id: string }>(
@@ -175,7 +229,7 @@ export async function DELETE(
     [userId]
   );
 
-  // Chuyển ownership các khoản chi / trip cũ (nếu có) về Admin trước khi xóa để không lỗi FK
+  // Chuyển ownership các khoản chi / trip cũ (nếu có) về Admin đang thao tác trước khi xóa để không lỗi FK
   await db.batch([
     {
       sql: "UPDATE expenses SET paid_by = ? WHERE paid_by = ?",

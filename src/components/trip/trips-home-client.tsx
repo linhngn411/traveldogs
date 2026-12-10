@@ -28,6 +28,7 @@ import {
   type CampSceneId,
 } from "@/components/pixel/lakeside-camp-scene";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
+import { startNavigationLoading } from "@/components/ui/pixel-navigation-loader";
 import {
   DogAvatarPickerSheet,
   UserDogAvatar,
@@ -116,6 +117,7 @@ export function TripsHomeClient({
         variant: "goal",
       });
       setOpenCreate(false);
+      startNavigationLoading("Đang mở chuyến đi mới...");
       router.push(`/trips/${data.id}`);
       router.refresh();
     } catch {
@@ -228,7 +230,11 @@ export function TripsHomeClient({
               <Key className="h-4 w-4" />
             </button>
 
-            <form action="/api/auth/logout" method="post">
+            <form
+              action="/api/auth/logout"
+              method="post"
+              onSubmit={() => startNavigationLoading("Đang đăng xuất...")}
+            >
               <button
                 type="submit"
                 title="Đăng xuất"

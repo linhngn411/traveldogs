@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { startNavigationLoading } from "@/components/ui/pixel-navigation-loader";
 import { Loader2, PartyPopper, UserPlus } from "lucide-react";
 
 export function JoinInviteCard({
@@ -43,6 +44,7 @@ export function JoinInviteCard({
           ? `Bạn đã có quyền trong "${data.trip_name}" rồi!`
           : `Đã tham gia Project "${data.trip_name}"!`
       );
+      startNavigationLoading("Đang mở chuyến đi...");
       router.replace(`/trips/${data.trip_id}`);
       router.refresh();
     } catch {
@@ -73,6 +75,7 @@ export function JoinInviteCard({
       }
 
       toast.success(`Chào mừng bạn tham gia "${data.trip_name}"!`);
+      startNavigationLoading("Đang mở chuyến đi...");
       router.replace(`/trips/${data.trip_id}`);
       router.refresh();
     } catch {
@@ -103,7 +106,10 @@ export function JoinInviteCard({
         <Button
           variant="ghost"
           className="w-full"
-          onClick={() => router.push("/")}
+          onClick={() => {
+            startNavigationLoading("Đang về trại chính...");
+            router.push("/");
+          }}
           disabled={joining}
         >
           Về trang chủ

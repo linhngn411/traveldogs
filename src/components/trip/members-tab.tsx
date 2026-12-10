@@ -38,6 +38,7 @@ import {
   type CampSceneId,
 } from "@/components/pixel/lakeside-camp-scene";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
+import { startNavigationLoading } from "@/components/ui/pixel-navigation-loader";
 import { UserDogAvatar } from "@/components/pixel/dog-avatars";
 
 interface MembersTabProps {
@@ -241,6 +242,7 @@ export function MembersTab({
     }
     toast.success(isSelf ? "Đã rời Project" : "Đã thu hồi quyền truy cập Project");
     if (isSelf) {
+      startNavigationLoading("Đang về trại chính...");
       router.replace("/");
       router.refresh();
     } else {
@@ -289,6 +291,7 @@ export function MembersTab({
         return;
       }
       toast.success("Đã xóa Project");
+      startNavigationLoading("Đang về trại chính...");
       router.replace("/");
       router.refresh();
     } finally {
