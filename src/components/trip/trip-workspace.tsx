@@ -26,9 +26,16 @@ import type {
   SavedPlace,
   TripWorkspaceData,
 } from "@/types/database";
-import { CATEGORY_META, cn, formatDateRange, formatNumberWithCommas } from "@/lib/utils";
+import {
+  CATEGORY_META,
+  cn,
+  formatDateRange,
+  formatNumberWithCommas,
+  formatTime24,
+} from "@/lib/utils";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { PixelSelect } from "@/components/ui/pixel-select";
+import { Time24Input } from "@/components/ui/time-24-input";
 import { Button } from "@/components/ui/button";
 import { VndInput } from "@/components/ui/vnd-input";
 import { TripIcon } from "@/components/ui/app-icons";
@@ -193,7 +200,9 @@ export function TripWorkspace({
       { value: "", label: "-- Không gắn hoạt động --" },
       ...sortedItems.map((it) => {
         const dayLabel = dayById.get(it.day_id)?.label ?? "Lịch trình";
-        const timePart = it.start_time ? ` · ${it.start_time}` : "";
+        const timePart = it.start_time
+          ? ` · ${formatTime24(it.start_time, it.start_time)}`
+          : "";
         return {
           value: it.id,
           label: `${dayLabel}${timePart} — ${it.title}`,
@@ -999,13 +1008,16 @@ export function TripWorkspace({
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-bamboo-600">Giờ</label>
-              <input
-                type="time"
-                value={itemTime}
-                onChange={(e) => setItemTime(e.target.value)}
-                className="mt-1 w-full rounded-2xl border border-bamboo-200 bg-white px-3 py-3 text-sm"
-              />
+              <label className="text-xs font-semibold text-bamboo-600">
+                Giờ (24h)
+              </label>
+              <div className="mt-1">
+                <Time24Input
+                  value={itemTime}
+                  onValueChange={setItemTime}
+                  ariaLabel="Giờ bắt đầu (24h)"
+                />
+              </div>
             </div>
           </div>
 

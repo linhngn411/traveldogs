@@ -123,7 +123,7 @@ export const createItineraryItemSchema = z.object({
   type: z.enum(activityTypes).default("other"),
   start_time: z
     .string()
-    .regex(/^\d{2}:\d{2}$/)
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Giờ phải theo định dạng 24h (00:00 – 23:59)")
     .optional()
     .nullable()
     .or(z.literal("")),

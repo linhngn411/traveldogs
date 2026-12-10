@@ -6,6 +6,7 @@ import { Clock, MapPin, RefreshCw, WifiOff } from "lucide-react";
 import type { ItineraryItem, SavedPlace, Trip, TripDay } from "@/types/database";
 import { Button } from "@/components/ui/button";
 import { CategoryIcon, TripIcon } from "@/components/ui/app-icons";
+import { formatDateTime24, formatTime24 } from "@/lib/utils";
 
 interface CachedTripSnapshot {
   cachedAt: number;
@@ -88,14 +89,8 @@ export default function OfflinePage() {
                     <TripIcon icon={snap.trip.emoji} className="h-4.5 w-4.5 text-bamboo-800 shrink-0" />
                     <span>{snap.trip.name}</span>
                   </h3>
-                  <p className="text-[11px] text-bamboo-600">
-                    Lưu lúc{" "}
-                    {new Date(snap.cachedAt).toLocaleString("vi-VN", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      day: "2-digit",
-                      month: "2-digit",
-                    })}
+                  <p className="text-[11px] text-bamboo-600 tabular-nums">
+                    Lưu lúc {formatDateTime24(snap.cachedAt)}
                   </p>
                 </div>
 
@@ -122,9 +117,9 @@ export default function OfflinePage() {
                               >
                                 <div className="flex items-center gap-1.5 font-extrabold text-bamboo-950">
                                   {it.start_time && (
-                                    <span className="inline-flex items-center gap-0.5 text-bamboo-700">
+                                    <span className="inline-flex items-center gap-0.5 text-bamboo-700 tabular-nums">
                                       <Clock className="h-3 w-3" />
-                                      {it.start_time}
+                                      {formatTime24(it.start_time)}
                                     </span>
                                   )}
                                   <CategoryIcon category={it.type} className="h-3.5 w-3.5 text-bamboo-600 shrink-0" />

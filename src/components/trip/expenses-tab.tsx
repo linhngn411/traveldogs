@@ -37,6 +37,7 @@ import {
   cn,
   formatNumberWithCommas,
   formatShortVnd,
+  formatTime24,
   formatVnd,
 } from "@/lib/utils";
 import { computeFundSummary } from "@/lib/settlement";
@@ -1297,7 +1298,10 @@ export function ExpensesTab({
                   <Calendar className="h-3.5 w-3.5 shrink-0" />
                   <span className="min-w-0 truncate">
                     Hoạt động: {linkedDay ? `${linkedDay.label}` : ""}
-                    {linkedItem.start_time ? ` · ${linkedItem.start_time}` : ""} —{" "}
+                    {linkedItem.start_time
+                      ? ` · ${formatTime24(linkedItem.start_time, linkedItem.start_time)}`
+                      : ""}{" "}
+                    —{" "}
                     {linkedItem.title}
                   </span>
                 </div>
