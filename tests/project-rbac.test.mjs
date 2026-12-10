@@ -6,6 +6,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { createClient } from "@libsql/client";
 import { hashPassword, verifyPassword } from "../src/lib/crypto.ts";
+import { adminCreateUserSchema, adminUpdateUserSchema } from "../src/lib/validators.ts";
 
 test("libSQL/Turso DB enforces per-Project user permissions cleanly", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "traveldogs-test-"));
@@ -100,4 +101,26 @@ test("libSQL/Turso DB enforces per-Project user permissions cleanly", async () =
 
   db.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test("admin user validators allow creating and updating admin accounts", () => {
+  const createdDefault = adminCreateUserSchema.parse({
+    username: "banbe01",
+    display_name: "Bạn Bè",
+    password: "password123",
+  });
+  assert.equal(createdDefault.system_role, "user");
+
+  const createdAdmin = adminCreateUserSchema.parse({
+    username: "boss02",
+    display_name: "Admin Phụ",
+    password: "password123",
+    system_role: "admin",
+  });
+  assert.equal(createdAdmin.system_role, "admin");
+
+  const promoted = adminUpdateUserSchema.parse({
+    system_role: "admin",
+  });
+  assert.equal(promoted.system_role, "admin");
 });

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { startNavigationLoading } from "@/components/ui/pixel-navigation-loader";
 
 export function LoginForm({ nextPath = "/" }: { nextPath?: string }) {
   const router = useRouter();
@@ -40,6 +41,7 @@ export function LoginForm({ nextPath = "/" }: { nextPath?: string }) {
       toast.success(`Xin chào ${data.user.display_name}!`);
       const safeNext =
         nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
+      startNavigationLoading("Đang vào trại TravelDogs...");
       router.replace(safeNext);
       router.refresh();
     } catch {

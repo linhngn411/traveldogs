@@ -86,6 +86,13 @@ export const DOG_AVATARS: DogAvatarItem[] = [
     animated: true,
   },
   {
+    id: "gif-pochita-gatekid3",
+    label: "Pochita Cưa Máy",
+    url: "/assets/pixel/avatars/dogs/gif-pochita-gatekid3.gif",
+    group: "animated",
+    animated: true,
+  },
+  {
     id: "gif-red-scarf-dog",
     label: "Cún Khăn Đỏ",
     url: "/assets/pixel/avatars/dogs/gif-red-scarf-dog.gif",

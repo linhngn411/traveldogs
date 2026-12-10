@@ -73,6 +73,7 @@ export default async function AdminPage() {
 
   return (
     <AdminUsersClient
+      currentUserId={user.id}
       initialUsers={toPlain(initialUsers)}
       initialTrips={toPlain(trips)}
     />

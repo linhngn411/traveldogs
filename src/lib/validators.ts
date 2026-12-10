@@ -44,6 +44,7 @@ export const adminCreateUserSchema = z.object({
   username: usernameSchema,
   display_name: z.string().trim().min(1, "Vui lòng nhập tên hiển thị").max(80),
   password: passwordSchema,
+  system_role: z.enum(["admin", "user"]).default("user"),
   avatar_url: z.string().trim().max(255).nullable().optional(),
   projects: z
     .array(
@@ -58,6 +59,7 @@ export const adminCreateUserSchema = z.object({
 export const adminUpdateUserSchema = z.object({
   display_name: z.string().trim().min(1).max(80).optional(),
   password: passwordSchema.optional(),
+  system_role: z.enum(["admin", "user"]).optional(),
   avatar_url: z.string().trim().max(255).nullable().optional(),
   is_active: z.boolean().optional(),
   projects: z

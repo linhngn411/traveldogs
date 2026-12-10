@@ -88,7 +88,8 @@ export async function POST(request: Request) {
   }
 
   const db = await getDb();
-  const { username, display_name, password, avatar_url, projects } = parsed.data;
+  const { username, display_name, password, system_role, avatar_url, projects } =
+    parsed.data;
   const normalizedAvatarUrl = avatar_url || null;
   if (!isValidDogAvatarUrl(normalizedAvatarUrl)) {
     return NextResponse.json(
@@ -114,13 +115,14 @@ export async function POST(request: Request) {
   const statements: Array<{ sql: string; args: SqlValue[] }> = [
     {
       sql: `INSERT INTO users (id, username, display_name, avatar_url, password_hash, system_role, is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, 'user', 1, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       args: [
         userId,
         username.toLowerCase(),
         display_name,
         normalizedAvatarUrl,
         hashPassword(password),
+        system_role,
         now,
         now,
       ],
@@ -128,7 +130,7 @@ export async function POST(request: Request) {
   ];
 
   const validTripIds: string[] = [];
-  if (projects.length > 0) {
+  if (system_role !== "admin" && projects.length > 0) {
     const tripIds = projects.map((p) => p.trip_id);
     const placeholders = tripIds.map(() => "?").join(", ");
     const existingTrips = await db.queryAll<{ id: string }>(
@@ -161,7 +163,7 @@ export async function POST(request: Request) {
         username: username.toLowerCase(),
         display_name,
         avatar_url: normalizedAvatarUrl,
-        system_role: "user",
+        system_role,
         is_active: true,
       },
     },

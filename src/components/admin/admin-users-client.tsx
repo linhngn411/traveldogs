@@ -56,9 +56,11 @@ export interface AdminTripSummary {
 }
 
 export function AdminUsersClient({
+  currentUserId,
   initialUsers,
   initialTrips,
 }: {
+  currentUserId: string;
   initialUsers: AdminUserRow[];
   initialTrips: AdminTripSummary[];
 }) {
@@ -70,6 +72,7 @@ export function AdminUsersClient({
   const [newUsername, setNewUsername] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [newSystemRole, setNewSystemRole] = useState<"user" | "admin">("user");
   const [newAvatarUrl, setNewAvatarUrl] = useState<string | null>(null);
   const [newAssignments, setNewAssignments] = useState<Record<string, TripRole>>(
     {}
@@ -80,6 +83,7 @@ export function AdminUsersClient({
   const [editingUser, setEditingUser] = useState<AdminUserRow | null>(null);
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editPassword, setEditPassword] = useState("");
+  const [editSystemRole, setEditSystemRole] = useState<"user" | "admin">("user");
   const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null);
   const [editAssignments, setEditAssignments] = useState<
     Record<string, TripRole>
@@ -98,6 +102,7 @@ export function AdminUsersClient({
     username: string;
     password: string;
     displayName: string;
+    systemRole: "admin" | "user";
   } | null>(null);
 
   async function refreshData() {
@@ -135,10 +140,13 @@ export function AdminUsersClient({
     e.preventDefault();
     try {
       setCreating(true);
-      const projects = Object.entries(newAssignments).map(([trip_id, role]) => ({
-        trip_id,
-        role,
-      }));
+      const projects =
+        newSystemRole === "admin"
+          ? []
+          : Object.entries(newAssignments).map(([trip_id, role]) => ({
+              trip_id,
+              role,
+            }));
       const res = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -146,6 +154,7 @@ export function AdminUsersClient({
           username: newUsername.trim().toLowerCase(),
           display_name: newDisplayName.trim(),
           password: newPassword,
+          system_role: newSystemRole,
           avatar_url: newAvatarUrl,
           projects,
         }),
@@ -160,14 +169,20 @@ export function AdminUsersClient({
         username: newUsername.trim().toLowerCase(),
         password: newPassword,
         displayName: newDisplayName.trim(),
+        systemRole: newSystemRole,
       });
       setOpenCreate(false);
       setNewUsername("");
       setNewDisplayName("");
       setNewPassword("");
+      setNewSystemRole("user");
       setNewAvatarUrl(null);
       setNewAssignments({});
-      toast.success("Đã tạo tài khoản & cấp quyền Project!");
+      toast.success(
+        newSystemRole === "admin"
+          ? "Đã tạo tài khoản Admin mới!"
+          : "Đã tạo tài khoản & cấp quyền Project!"
+      );
       await refreshData();
     } finally {
       setCreating(false);
@@ -178,6 +193,7 @@ export function AdminUsersClient({
     setEditingUser(u);
     setEditDisplayName(u.display_name);
     setEditPassword("");
+    setEditSystemRole(u.system_role);
     setEditAvatarUrl(u.avatar_url ?? null);
     const map: Record<string, TripRole> = {};
     for (const p of u.projects) {
@@ -192,6 +208,7 @@ export function AdminUsersClient({
     try {
       setSavingEdit(true);
       const avatarChanged = (editingUser.avatar_url ?? null) !== editAvatarUrl;
+      const isSelf = editingUser.id === currentUserId;
       const payload: Record<string, unknown> = {
         display_name: editDisplayName.trim(),
         avatar_url: editAvatarUrl,
@@ -199,7 +216,10 @@ export function AdminUsersClient({
       if (editPassword.trim().length > 0) {
         payload.password = editPassword;
       }
-      if (editingUser.system_role !== "admin") {
+      if (!isSelf && editSystemRole !== editingUser.system_role) {
+        payload.system_role = editSystemRole;
+      }
+      if (editSystemRole !== "admin") {
         payload.projects = Object.entries(editAssignments).map(
           ([trip_id, role]) => ({ trip_id, role })
         );
@@ -263,7 +283,11 @@ export function AdminUsersClient({
 
   async function copyCreds() {
     if (!createdCreds) return;
-    const text = `Tài khoản TravelDogs của ${createdCreds.displayName}:\n- Tên đăng nhập: ${createdCreds.username}\n- Mật khẩu: ${createdCreds.password}`;
+    const roleLabel =
+      createdCreds.systemRole === "admin"
+        ? "Quản trị viên (Admin)"
+        : "Thành viên / Cộng tác";
+    const text = `Tài khoản TravelDogs của ${createdCreds.displayName}:\n- Vai trò: ${roleLabel}\n- Tên đăng nhập: ${createdCreds.username}\n- Mật khẩu: ${createdCreds.password}`;
     try {
       await navigator.clipboard.writeText(text);
       toast.success("Đã sao chép thông tin đăng nhập!");
@@ -272,6 +296,7 @@ export function AdminUsersClient({
     }
   }
 
+  const adminUsersCount = users.filter((u) => u.system_role === "admin").length;
   const normalUsersCount = users.filter((u) => u.system_role !== "admin").length;
 
   return (
@@ -310,15 +335,15 @@ export function AdminUsersClient({
         {/* Thống kê nhanh */}
         <div className="grid grid-cols-3 gap-3">
           <div className="pixel-panel-sm p-3.5">
-            <p className="text-[11px] font-bold text-bamboo-600">Tài khoản bạn bè</p>
-            <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1 tabular-nums">
-              {normalUsersCount}
+            <p className="text-[11px] font-bold text-bamboo-600">Quản trị (Admin)</p>
+            <p className="font-pixel text-3xl leading-none text-[#2e5b45] mt-1 tabular-nums">
+              {adminUsersCount}
             </p>
           </div>
           <div className="pixel-panel-sm p-3.5">
-            <p className="text-[11px] font-bold text-bamboo-600">Đang hoạt động</p>
-            <p className="font-pixel text-3xl leading-none text-[#2e5b45] mt-1 tabular-nums">
-              {users.filter((u) => u.is_active).length}
+            <p className="text-[11px] font-bold text-bamboo-600">Thành viên</p>
+            <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1 tabular-nums">
+              {normalUsersCount}
             </p>
           </div>
           <div className="pixel-panel-sm p-3.5">
@@ -341,6 +366,7 @@ export function AdminUsersClient({
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {users.map((u) => {
               const isAdmin = u.system_role === "admin";
+              const isSelf = u.id === currentUserId;
               return (
                 <div
                   key={u.id}
@@ -373,15 +399,21 @@ export function AdminUsersClient({
                           <p className="truncate text-sm font-bold text-bamboo-950">
                             {u.display_name}
                           </p>
-                          {isAdmin ? (
-                            <Badge className="bg-sand-soft text-[#3a5544] border-[#d3e2d7]">
+                          {isAdmin && (
+                            <Badge className="bg-sand-soft text-[#2e5b45] border-[#241d18]">
                               Admin
                             </Badge>
-                          ) : !u.is_active ? (
-                            <Badge className="bg-[#fdf1f0] text-[#b44c43] border-[#f1d4d1]">
+                          )}
+                          {isSelf && (
+                            <Badge className="bg-[#f2c068] text-[#241d18] border-[#241d18]">
+                              Bạn
+                            </Badge>
+                          )}
+                          {!u.is_active && (
+                            <Badge className="bg-[#fdf1f0] text-[#b44c43] border-[#b44c43]">
                               Đã khóa
                             </Badge>
-                          ) : null}
+                          )}
                         </div>
                         <p className="text-xs font-mono text-bamboo-600">
                           @{u.username}
@@ -405,13 +437,13 @@ export function AdminUsersClient({
                         <KeyRound className="h-3.5 w-3.5" />
                         {isAdmin ? "Sửa" : "Phân quyền"}
                       </Button>
-                      {!isAdmin && (
+                      {!isSelf && (
                         <>
                           <button
                             type="button"
                             onClick={() => handleToggleActive(u)}
                             title={u.is_active ? "Khóa tài khoản" : "Mở khóa"}
-                            className="flex h-9 w-9 items-center justify-center rounded-xl text-bamboo-700 hover:bg-bamboo-100 cursor-pointer"
+                            className="flex h-9 w-9 items-center justify-center rounded-none border-2 border-transparent text-bamboo-700 hover:border-[#241d18] hover:bg-bamboo-100 cursor-pointer"
                           >
                             {u.is_active ? (
                               <Lock className="h-4 w-4" />
@@ -423,7 +455,7 @@ export function AdminUsersClient({
                             type="button"
                             onClick={() => setConfirmDeleteUser(u)}
                             title="Xóa tài khoản"
-                            className="flex h-9 w-9 items-center justify-center rounded-xl text-red-600 hover:bg-red-50 cursor-pointer"
+                            className="flex h-9 w-9 items-center justify-center rounded-none border-2 border-transparent text-red-600 hover:border-[#241d18] hover:bg-red-50 cursor-pointer"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -527,6 +559,50 @@ export function AdminUsersClient({
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-bamboo-600">
+              Loại tài khoản *
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setNewSystemRole("user")}
+                className={cn(
+                  "flex flex-col items-start gap-0.5 rounded-none border-2 p-3 text-left transition cursor-pointer",
+                  newSystemRole === "user"
+                    ? "border-[#241d18] bg-[#e7decb] shadow-[2px_2px_0_#241d18]"
+                    : "border-[#cfc2a8] bg-[#fffdf7] hover:border-[#241d18]"
+                )}
+              >
+                <span className="text-xs font-extrabold text-bamboo-950">
+                  Thành viên / Cộng tác
+                </span>
+                <span className="text-[11px] text-bamboo-600 leading-snug">
+                  Chỉ vào các Project được chọn bên dưới
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setNewSystemRole("admin")}
+                className={cn(
+                  "flex flex-col items-start gap-0.5 rounded-none border-2 p-3 text-left transition cursor-pointer",
+                  newSystemRole === "admin"
+                    ? "border-[#241d18] bg-[#e7f1ea] shadow-[2px_2px_0_#241d18]"
+                    : "border-[#cfc2a8] bg-[#fffdf7] hover:border-[#241d18]"
+                )}
+              >
+                <span className="flex items-center gap-1 text-xs font-extrabold text-[#2e5b45]">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  Quản trị viên (Admin)
+                </span>
+                <span className="text-[11px] text-bamboo-600 leading-snug">
+                  Toàn quyền tạo Project &amp; quản lý tài khoản
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-bamboo-600">
               Chọn Avatar Chó cho tài khoản (tùy chọn)
             </label>
             <DogAvatarPicker
@@ -536,80 +612,96 @@ export function AdminUsersClient({
             />
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-bamboo-600">
-              Cho phép truy cập các Project du lịch:
-            </label>
-            {trips.length === 0 ? (
-              <p className="text-xs text-bamboo-600">
-                Chưa có Project nào. Bạn có thể cấp quyền sau khi tạo Project.
+          {newSystemRole === "admin" ? (
+            <div className="border-2 border-[#241d18] bg-[#e7f1ea] p-3 text-xs text-[#233d32] shadow-[2px_2px_0_#241d18]">
+              <p className="font-bold flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-[#2e5b45] shrink-0" />
+                Tài khoản Admin có toàn quyền hệ thống
               </p>
-            ) : (
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                {trips.map((t) => {
-                  const assignedRole = newAssignments[t.id];
-                  const checked = Boolean(assignedRole);
-                  return (
-                    <div
-                      key={t.id}
-                      className={cn(
-                        "flex items-center justify-between gap-2 rounded-2xl border p-3 transition",
-                        checked
-                          ? "border-bamboo-500 bg-bamboo-100/70"
-                          : "border-bamboo-200 bg-white"
-                      )}
-                    >
-                      <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            toggleAssignment(
-                              newAssignments,
-                              setNewAssignments,
-                              t.id
-                            )
-                          }
-                          className="h-5 w-5 accent-bamboo-800"
-                        />
-                        <span className="flex items-center gap-1.5 truncate text-sm font-bold text-bamboo-950">
-                          <TripIcon icon={t.emoji} className="h-4 w-4 shrink-0 text-bamboo-600" />
-                          <span className="truncate">{t.name}</span>
-                        </span>
-                      </label>
+              <p className="mt-1 text-bamboo-700 leading-relaxed">
+                Tự động có quyền <strong>Chủ Project</strong> ở tất cả{" "}
+                <strong>{trips.length}</strong> Project hiện tại &amp; tương lai,
+                tạo Project mới và quản lý tài khoản khác.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-bamboo-600">
+                Cho phép truy cập các Project du lịch:
+              </label>
+              {trips.length === 0 ? (
+                <p className="text-xs text-bamboo-600">
+                  Chưa có Project nào. Bạn có thể cấp quyền sau khi tạo Project.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {trips.map((t) => {
+                    const assignedRole = newAssignments[t.id];
+                    const checked = Boolean(assignedRole);
+                    return (
+                      <div
+                        key={t.id}
+                        className={cn(
+                          "flex items-center justify-between gap-2 rounded-none border-2 p-3 transition",
+                          checked
+                            ? "border-[#241d18] bg-bamboo-100/70"
+                            : "border-bamboo-200 bg-white"
+                        )}
+                      >
+                        <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              toggleAssignment(
+                                newAssignments,
+                                setNewAssignments,
+                                t.id
+                              )
+                            }
+                            className="h-5 w-5 accent-bamboo-800"
+                          />
+                          <span className="flex items-center gap-1.5 truncate text-sm font-bold text-bamboo-950">
+                            <TripIcon icon={t.emoji} className="h-4 w-4 shrink-0 text-bamboo-600" />
+                            <span className="truncate">{t.name}</span>
+                          </span>
+                        </label>
 
-                      {checked && (
-                        <PixelSelect
-                          size="sm"
-                          align="right"
-                          ariaLabel={`Quyền cho ${t.name}`}
-                          className="w-[126px] shrink-0"
-                          value={assignedRole}
-                          onValueChange={(val) =>
-                            setAssignmentRole(
-                              newAssignments,
-                              setNewAssignments,
-                              t.id,
-                              val as TripRole
-                            )
-                          }
-                          options={[
-                            { value: "editor", label: "Cộng tác" },
-                            { value: "viewer", label: "Chỉ xem" },
-                            { value: "owner", label: "Chủ Project" },
-                          ]}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                        {checked && (
+                          <PixelSelect
+                            size="sm"
+                            align="right"
+                            ariaLabel={`Quyền cho ${t.name}`}
+                            className="w-[126px] shrink-0"
+                            value={assignedRole}
+                            onValueChange={(val) =>
+                              setAssignmentRole(
+                                newAssignments,
+                                setNewAssignments,
+                                t.id,
+                                val as TripRole
+                              )
+                            }
+                            options={[
+                              { value: "editor", label: "Cộng tác" },
+                              { value: "viewer", label: "Chỉ xem" },
+                              { value: "owner", label: "Chủ Project" },
+                            ]}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           <Button type="submit" size="lg" className="w-full" disabled={creating}>
             {creating ? (
               <Loader2 className="h-5 w-5 animate-spin" />
+            ) : newSystemRole === "admin" ? (
+              "Tạo tài khoản Admin"
             ) : (
               "Tạo tài khoản"
             )}
@@ -658,6 +750,45 @@ export function AdminUsersClient({
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-bamboo-600">
+                Loại tài khoản hệ thống
+              </label>
+              {editingUser.id === currentUserId ? (
+                <div className="border-2 border-[#241d18] bg-[#e7f1ea] px-3 py-2 text-xs text-[#233d32]">
+                  <strong>Quản trị viên (Admin)</strong> — bạn không thể tự hạ quyền tài khoản đang đăng nhập.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditSystemRole("user")}
+                    className={cn(
+                      "rounded-none border-2 p-2.5 text-left text-xs font-extrabold transition cursor-pointer",
+                      editSystemRole === "user"
+                        ? "border-[#241d18] bg-[#e7decb] text-bamboo-950 shadow-[2px_2px_0_#241d18]"
+                        : "border-[#cfc2a8] bg-[#fffdf7] text-bamboo-600 hover:border-[#241d18]"
+                    )}
+                  >
+                    Thành viên / Cộng tác
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditSystemRole("admin")}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-none border-2 p-2.5 text-left text-xs font-extrabold transition cursor-pointer",
+                      editSystemRole === "admin"
+                        ? "border-[#241d18] bg-[#e7f1ea] text-[#2e5b45] shadow-[2px_2px_0_#241d18]"
+                        : "border-[#cfc2a8] bg-[#fffdf7] text-bamboo-600 hover:border-[#241d18]"
+                    )}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    Quản trị viên (Admin)
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-bamboo-600">
                 Avatar Chó của tài khoản
               </label>
               <DogAvatarPicker
@@ -667,7 +798,7 @@ export function AdminUsersClient({
               />
             </div>
 
-            {editingUser.system_role !== "admin" && (
+            {editSystemRole !== "admin" ? (
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-bamboo-600">
                   Quyền truy cập theo từng Project du lịch:
@@ -680,9 +811,9 @@ export function AdminUsersClient({
                       <div
                         key={t.id}
                         className={cn(
-                          "flex items-center justify-between gap-2 rounded-2xl border p-3 transition",
+                          "flex items-center justify-between gap-2 rounded-none border-2 p-3 transition",
                           checked
-                            ? "border-bamboo-500 bg-bamboo-100/70"
+                            ? "border-[#241d18] bg-bamboo-100/70"
                             : "border-bamboo-200 bg-white"
                         )}
                       >
@@ -732,6 +863,10 @@ export function AdminUsersClient({
                   })}
                 </div>
               </div>
+            ) : (
+              <div className="border-2 border-[#241d18] bg-[#e7f1ea] p-3 text-xs text-[#233d32]">
+                Tài khoản Admin tự động có toàn quyền trên tất cả Project du lịch.
+              </div>
             )}
 
             <Button
@@ -759,7 +894,15 @@ export function AdminUsersClient({
       >
         {createdCreds && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-bamboo-200 bg-white p-4 space-y-2 text-sm">
+            <div className="rounded-none border-2 border-[#241d18] bg-white p-4 space-y-2 text-sm shadow-[2px_2px_0_#241d18]">
+              <p>
+                <span className="text-bamboo-600">Loại tài khoản:</span>{" "}
+                <strong className={createdCreds.systemRole === "admin" ? "text-[#2e5b45]" : ""}>
+                  {createdCreds.systemRole === "admin"
+                    ? "Quản trị viên (Admin)"
+                    : "Thành viên / Cộng tác"}
+                </strong>
+              </p>
               <p>
                 <span className="text-bamboo-600">Tên hiển thị:</span>{" "}
                 <strong>{createdCreds.displayName}</strong>
