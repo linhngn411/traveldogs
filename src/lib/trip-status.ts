@@ -96,6 +96,31 @@ export function getTripCountdownParts(
 
 export type TripHomeSectionKey = "pinned" | TripLifecycleStatus;
 
+export const HOME_SECTION_KEYS: readonly TripHomeSectionKey[] = [
+  "pinned",
+  "ongoing",
+  "upcoming",
+  "completed",
+];
+
+/**
+ * Chuẩn hóa map trạng thái thu gọn các nhóm Dự án trên Trang chủ,
+ * chỉ giữ các key hợp lệ có giá trị `true`.
+ */
+export function normalizeCollapsedSections(
+  input: unknown
+): Partial<Record<TripHomeSectionKey, boolean>> {
+  if (!input || typeof input !== "object") return {};
+  const record = input as Record<string, unknown>;
+  const result: Partial<Record<TripHomeSectionKey, boolean>> = {};
+  for (const key of HOME_SECTION_KEYS) {
+    if (record[key] === true) {
+      result[key] = true;
+    }
+  }
+  return result;
+}
+
 /**
  * Chia danh sách Dự án vào các nhóm:
  * - `pinned`: Dự án được người dùng ghim lên đầu trang (sắp theo thời điểm ghim mới nhất)

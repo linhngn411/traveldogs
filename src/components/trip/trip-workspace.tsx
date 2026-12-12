@@ -539,29 +539,32 @@ export function TripWorkspace({
     <div className="flex min-h-[100dvh] w-full flex-col bg-transparent">
       {/* Top Nav Bar — Rừng Thông Ven Hồ (#233D32) phong cách Pixel Art */}
       <header className="sticky top-0 z-30 border-b-[3px] border-[#162920] bg-[#233d32] text-[#f6f1e3] pt-safe">
-        <div className="mx-auto flex h-[58px] lg:h-[64px] w-full items-center justify-between gap-3 px-3 lg:px-6">
+        <div className="mx-auto flex h-[58px] lg:h-[64px] w-full items-center justify-between gap-2 px-2.5 lg:gap-3 lg:px-6">
           {/* Trái: Nút quay lại + Tên chuyến đi */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 lg:gap-2.5 min-w-0 flex-1 lg:flex-initial">
             <Link
               href="/"
               aria-label="Về danh sách chuyến đi"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition"
+              className="flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition"
             >
-              <ChevronLeft className="h-5 w-5" />
+              <ChevronLeft className="h-4.5 w-4.5 lg:h-5 lg:w-5" />
             </Link>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 lg:flex-initial">
               <div className="flex items-center gap-1.5">
-                <TripIcon icon={data.trip.emoji} className="h-5 w-5 shrink-0 text-[#f2c068]" />
-                <h1 className="truncate font-pixel text-2xl leading-none text-[#f6f1e3] lg:text-[28px] [text-shadow:2px_2px_0_#162920]">
+                <TripIcon icon={data.trip.emoji} className="h-4 w-4 lg:h-5 lg:w-5 shrink-0 text-[#f2c068]" />
+                <h1 className="truncate font-pixel text-xl leading-none text-[#f6f1e3] lg:text-[28px] [text-shadow:2px_2px_0_#162920]">
                   {data.trip.name}
                 </h1>
               </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#b7cfc2] mt-0.5">
+              <div className="mt-0.5 flex items-center gap-2 text-[11px] leading-tight text-[#b7cfc2]">
                 <span className="truncate">
                   {formatDateRange(data.trip.start_date, data.trip.end_date)} ·{" "}
                   {data.members.length} thành viên
                 </span>
-                <TripCountdownInlineBadge startDate={data.trip.start_date} />
+                <TripCountdownInlineBadge
+                  startDate={data.trip.start_date}
+                  className="hidden lg:inline-flex"
+                />
               </div>
             </div>
           </div>
@@ -600,8 +603,13 @@ export function TripWorkspace({
             })}
           </nav>
 
-          {/* Phải: Nút hành động nhanh Desktop + Trạng thái Realtime */}
+          {/* Phải: Đếm ngược gọn trên Mobile / Hành động nhanh + Trạng thái Realtime trên Desktop */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <TripCountdownInlineBadge
+              startDate={data.trip.start_date}
+              className="lg:hidden py-1"
+            />
+
             {canEdit && (
               <div className="hidden lg:flex items-center gap-2 mr-1">
                 <button
@@ -626,7 +634,7 @@ export function TripWorkspace({
             <span
               title={realtimeLive ? "Đang đồng bộ realtime" : "Đang kết nối"}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-none border-2 px-2 py-1 font-pixel text-base leading-none",
+                "hidden lg:inline-flex items-center gap-1.5 rounded-none border-2 px-2 py-1 font-pixel text-base leading-none",
                 realtimeLive
                   ? "border-[#162920] bg-[#182d24] text-[#9be0b5]"
                   : "border-[#162920] bg-[#182d24] text-[#b7cfc2]"
@@ -645,7 +653,7 @@ export function TripWorkspace({
               type="button"
               onClick={() => void refreshWorkspace()}
               aria-label="Làm mới dữ liệu"
-              className="flex h-10 w-10 items-center justify-center rounded-none border-2 border-transparent text-[#b7cfc2] hover:border-[#162920] hover:bg-[#182d24] hover:text-[#f2c068] active:translate-y-[1px] transition cursor-pointer"
+              className="hidden lg:flex h-10 w-10 items-center justify-center rounded-none border-2 border-transparent text-[#b7cfc2] hover:border-[#162920] hover:bg-[#182d24] hover:text-[#f2c068] active:translate-y-[1px] transition cursor-pointer"
             >
               <RefreshCw
                 className={cn("h-4 w-4", syncing && "animate-spin")}

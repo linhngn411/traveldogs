@@ -26,7 +26,7 @@ const DATA_DIR = path.resolve(
 );
 const DB_PATH = path.join(DATA_DIR, "traveldogs.sqlite");
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 const globalForDb = globalThis as typeof globalThis & {
   __traveldogsDb?: DbClient;
@@ -151,6 +151,14 @@ async function initSchema(db: DbClient, isLocal: boolean): Promise<void> {
       PRIMARY KEY (user_id, trip_id)
     );
     CREATE INDEX IF NOT EXISTS idx_user_pinned_trips_user_id ON user_pinned_trips(user_id, pinned_at DESC);
+
+    CREATE TABLE IF NOT EXISTS user_home_section_states (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      section_key TEXT NOT NULL CHECK (section_key IN ('pinned', 'ongoing', 'upcoming', 'completed')),
+      is_collapsed INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, section_key)
+    );
 
     CREATE TABLE IF NOT EXISTS trip_invites (
       id TEXT PRIMARY KEY,

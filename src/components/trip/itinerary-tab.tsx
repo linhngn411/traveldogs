@@ -72,7 +72,6 @@ import { Time24Input } from "@/components/ui/time-24-input";
 import { Button } from "@/components/ui/button";
 import { CategoryIcon } from "@/components/ui/app-icons";
 import { VndInput } from "@/components/ui/vnd-input";
-import { showAchievementToast } from "@/components/ui/minecraft-toaster";
 import type { RouteStop } from "@/lib/route-optimizer";
 import {
   describeWmoWeatherCode,
@@ -155,7 +154,6 @@ interface ItineraryCardProps {
   isEditMode: boolean;
   isLast: boolean;
   isFocused?: boolean;
-  onToggleDone: () => void;
   onOpenDetail: () => void;
   onDeleteRequest: () => void;
   onAddExpense: () => void;
@@ -172,7 +170,6 @@ function ItineraryTimelineCard({
   isEditMode,
   isLast,
   isFocused = false,
-  onToggleDone,
   onOpenDetail,
   onDeleteRequest,
   onAddExpense,
@@ -185,7 +182,6 @@ function ItineraryTimelineCard({
 }) {
   const meta = CATEGORY_META[item.type] ?? CATEGORY_META.other;
   const nodeTheme = TIMELINE_NODE_THEME[item.type] ?? TIMELINE_NODE_THEME.other;
-  const isDone = item.status === "done";
   const hourlyDesc = hourlyWeather
     ? describeWmoWeatherCode(hourlyWeather.weatherCode)
     : null;
@@ -212,20 +208,13 @@ function ItineraryTimelineCard({
             "mt-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-none border-2 border-[#241d18] transition",
             isFocused
               ? "bg-[#b94e2a] text-[#fffdf7] shadow-[2px_2px_0_#241d18]"
-              : isDone
-                ? "bg-[#e4efe6] text-[#2e5b45] shadow-[2px_2px_0_#241d18]"
-                : cn(nodeTheme.nodeBg, nodeTheme.iconColor, "shadow-[2px_2px_0_#241d18]")
+              : cn(nodeTheme.nodeBg, nodeTheme.iconColor, "shadow-[2px_2px_0_#241d18]")
           )}
         >
           <CategoryIcon category={item.type} className="h-4 w-4" />
         </div>
 
-        <span
-          className={cn(
-            "mt-1.5 font-sans text-xs font-extrabold leading-none tracking-tight tabular-nums",
-            isDone ? "text-bamboo-500" : "text-[#241d18]"
-          )}
-        >
+        <span className="mt-1.5 font-sans text-xs font-extrabold leading-none tracking-tight tabular-nums text-[#241d18]">
           {formatTime24(item.start_time)}
         </span>
 
@@ -254,8 +243,7 @@ function ItineraryTimelineCard({
             ? "border-dashed bg-[#fffcf4] shadow-[2px_2px_0_#6b442a]"
             : "bg-[#fffdf7] shadow-[2px_2px_0_#241d18] hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-[3px_3px_0_#241d18]",
           isFocused && "border-solid border-[#b94e2a] ring-2 ring-[#b94e2a]/35",
-          isDragging && "z-30 shadow-[5px_5px_0_#241d18] ring-2 ring-[#b94e2a] opacity-95",
-          isDone && !isEditMode && "bg-[#f3ede0]"
+          isDragging && "z-30 shadow-[5px_5px_0_#241d18] ring-2 ring-[#b94e2a] opacity-95"
         )}
       >
         {/* Dải thao tác chỉ xuất hiện khi bật CHẾ ĐỘ CHỈNH SỬA */}
@@ -301,37 +289,9 @@ function ItineraryTimelineCard({
           onClick={handleCardClick}
         >
           <div className="space-y-1">
-            <div className="flex items-start justify-between gap-2">
-              <h3
-                className={cn(
-                  "min-w-0 flex-1 text-[15px] font-extrabold leading-snug text-bamboo-950 break-words",
-                  isDone && "line-through text-bamboo-500"
-                )}
-              >
-                {item.title}
-              </h3>
-
-              {/* Trong View Mode: duy nhất ô Tick vuông 32×32 rõ ràng dễ bấm */}
-              {!isEditMode && canEdit && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleDone();
-                  }}
-                  title={isDone ? "Bỏ đánh dấu hoàn thành" : "Đánh dấu hoàn thành"}
-                  aria-label={isDone ? "Bỏ đánh dấu hoàn thành" : "Đánh dấu hoàn thành"}
-                  className={cn(
-                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-none border-2 border-[#241d18] transition active:translate-y-[1px] cursor-pointer",
-                    isDone
-                      ? "bg-[#2e5b45] text-[#f2c068]"
-                      : "bg-[#fffdf7] text-transparent hover:border-[#2e5b45]"
-                  )}
-                >
-                  <Check className="h-4 w-4" />
-                </button>
-              )}
-            </div>
+            <h3 className="min-w-0 text-[15px] font-extrabold leading-snug text-bamboo-950 break-words">
+              {item.title}
+            </h3>
 
             {place && (
               <p className="flex items-center gap-1 text-xs font-semibold text-[#2f5d73] min-w-0">
@@ -714,52 +674,6 @@ export function ItineraryTab({
     setLocalOrderIds(null);
   }
 
-  async function handleToggleDone(item: ItineraryItem) {
-    const nextStatus = item.status === "done" ? "planned" : "done";
-    const res = await fetch(`/api/trips/${tripId}/items`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: item.id, status: nextStatus }),
-    });
-    if (!res.ok) {
-      toast.error("Cập nhật trạng thái thất bại");
-      return;
-    }
-
-    if (nextStatus === "done") {
-      const sameDayItems = itemsByDayId.get(item.day_id) ?? [];
-      const totalInDay = sameDayItems.length;
-      const doneAfter =
-        sameDayItems.filter((i) => i.id !== item.id && i.status === "done")
-          .length + 1;
-      const dayLabel =
-        orderedDays.find((d) => d.id === item.day_id)?.label ?? "Lịch trình";
-      const place = item.place_id ? placeById.get(item.place_id) : undefined;
-      const allDayCompleted = totalInDay >= 2 && doneAfter >= totalInDay;
-
-      showAchievementToast({
-        heading: allDayCompleted ? "Hoàn thành trọn ngày!" : "Đã đạt thành tựu!",
-        title: item.title,
-        subtitle: allDayCompleted
-          ? `${dayLabel} · ${doneAfter}/${totalInDay} hoạt động đã xong`
-          : `${place?.name ?? (CATEGORY_META[item.type]?.label ?? "Hoạt động")} · ${doneAfter}/${totalInDay} điểm trong ngày`,
-        icon: (
-          <CategoryIcon
-            category={item.type}
-            className={
-              allDayCompleted
-                ? "h-6 w-6 text-[#FF85FF]"
-                : "h-6 w-6 text-[#FFFF55]"
-            }
-          />
-        ),
-        variant: allDayCompleted ? "challenge" : "advancement",
-      });
-    }
-
-    await onRefresh();
-  }
-
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingItem) return;
@@ -1079,16 +993,6 @@ export function ItineraryTab({
     ? orderedDays.findIndex((d) => d.id === editingDay.id)
     : -1;
 
-  const progressScopeItems = viewMode === "all" ? items : dayItems;
-  const progressDoneCount = progressScopeItems.filter(
-    (i) => i.status === "done"
-  ).length;
-  const progressTotalCount = progressScopeItems.length;
-  const progressPercent =
-    progressTotalCount > 0
-      ? Math.round((progressDoneCount / progressTotalCount) * 100)
-      : 0;
-
   return (
     <div className="pb-28 lg:pb-10">
       {/* Header Sticky 2 hàng gọn gàng: Hàng 1 lướt chọn ngày — Hàng 2 thanh công cụ cố định luôn thấy */}
@@ -1235,24 +1139,13 @@ export function ItineraryTab({
             </>
           ) : (
             <>
-              {/* Tiến độ Quest cực gọn bên trái */}
-              <div className="flex min-w-0 items-center gap-2">
+              {/* Tóm tắt lịch trình gọn bên trái */}
+              <div className="flex min-w-0 items-center">
                 <span className="truncate text-[11px] font-extrabold text-bamboo-800 tabular-nums">
                   {viewMode === "all"
-                    ? `Toàn chuyến · ${progressDoneCount}/${progressTotalCount}`
-                    : `${progressDoneCount}/${progressTotalCount} xong`}
+                    ? `Toàn chuyến · ${orderedDays.length} ngày · ${items.length} hoạt động`
+                    : `${activeDayObj?.label ?? "Lịch trình"} · ${dayItems.length} hoạt động`}
                 </span>
-                {progressTotalCount > 0 && (
-                  <div
-                    aria-hidden="true"
-                    className="hidden sm:block h-2.5 w-14 shrink-0 overflow-hidden border border-[#241d18] bg-[#e7decb]"
-                  >
-                    <div
-                      className="h-full bg-[#2e5b45] transition-all"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                )}
               </div>
 
               {/* Nhóm nút gọn ở Chế độ Xem: Lộ trình + Bật Chế độ Sửa */}
@@ -1474,7 +1367,6 @@ export function ItineraryTab({
                             isFocused={
                               Boolean(focusedPlaceId && item.place_id === focusedPlaceId)
                             }
-                            onToggleDone={() => handleToggleDone(item)}
                             onOpenDetail={() => setEditingItem({ ...item })}
                             onDeleteRequest={() =>
                               setConfirmState({
@@ -1547,7 +1439,6 @@ export function ItineraryTab({
                         isFocused={
                           Boolean(focusedPlaceId && item.place_id === focusedPlaceId)
                         }
-                        onToggleDone={() => handleToggleDone(item)}
                         onOpenDetail={() => setEditingItem({ ...item })}
                         onDeleteRequest={() =>
                           setConfirmState({

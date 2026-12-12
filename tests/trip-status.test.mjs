@@ -4,6 +4,7 @@ import {
   classifyTripStatus,
   getTripCountdownParts,
   groupAndSortTrips,
+  normalizeCollapsedSections,
 } from "../src/lib/trip-status.ts";
 
 test("classifyTripStatus splits ongoing, upcoming, and completed trips accurately", () => {
@@ -124,5 +125,23 @@ test("groupAndSortTrips groups and orders ongoing, upcoming, and completed trips
   assert.deepEqual(
     groupedPinned.completed.map((x) => x.id),
     ["done-recent"]
+  );
+});
+
+test("normalizeCollapsedSections retains only valid collapsed section keys", () => {
+  assert.deepEqual(normalizeCollapsedSections(null), {});
+  assert.deepEqual(normalizeCollapsedSections("invalid"), {});
+  assert.deepEqual(
+    normalizeCollapsedSections({
+      pinned: false,
+      ongoing: true,
+      upcoming: "true",
+      completed: true,
+      unknown: true,
+    }),
+    {
+      ongoing: true,
+      completed: true,
+    }
   );
 });

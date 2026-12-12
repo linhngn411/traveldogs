@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireTripRole } from "@/lib/auth";
 import { getDb, toPlain } from "@/lib/db";
 import { placeCategories, savePlaceSchema } from "@/lib/validators";
+import { findMatchingSavedPlace } from "@/lib/google-maps-url";
 import { emitTripUpdate } from "@/lib/realtime";
 
 const updatePlaceSchema = z.object({
@@ -58,15 +59,28 @@ export async function POST(
   const db = await getDb();
   const d = parsed.data;
 
-  if (d.google_place_id) {
-    const existing = await db.queryOne(
-      "SELECT * FROM saved_places WHERE trip_id = ? AND google_place_id = ? LIMIT 1",
-      [tripId, d.google_place_id]
-    );
+  const existingPlaces = await db.queryAll<{
+    id: string;
+    google_place_id: string | null;
+    name: string;
+    lat: number;
+    lng: number;
+    google_maps_uri: string | null;
+  }>("SELECT * FROM saved_places WHERE trip_id = ?", [tripId]);
 
-    if (existing) {
-      return NextResponse.json({ place: existing, alreadySaved: true });
-    }
+  const matched = findMatchingSavedPlace(existingPlaces, {
+    googlePlaceId: d.google_place_id ?? null,
+    name: d.name,
+    lat: d.lat,
+    lng: d.lng,
+    googleMapsUri: d.google_maps_uri ?? null,
+  });
+
+  if (matched) {
+    return NextResponse.json({
+      place: toPlain(matched),
+      alreadySaved: true,
+    });
   }
 
   const id = crypto.randomUUID();

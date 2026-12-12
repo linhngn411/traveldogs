@@ -2,7 +2,10 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb, toPlain } from "@/lib/db";
 import { TripsHomeClient } from "@/components/trip/trips-home-client";
-import { getVietnamIsoDate } from "@/lib/trip-status";
+import {
+  getVietnamIsoDate,
+  normalizeCollapsedSections,
+} from "@/lib/trip-status";
 import type { Trip, TripRole } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +36,14 @@ export default async function HomePage() {
   );
   const pinnedByTripId = new Map<string, string>(
     pinnedRows.map((r) => [r.trip_id, r.pinned_at])
+  );
+
+  const collapsedRows = await db.queryAll<{ section_key: string }>(
+    "SELECT section_key FROM user_home_section_states WHERE user_id = ? AND is_collapsed = 1",
+    [user.id]
+  );
+  const initialCollapsedSections = normalizeCollapsedSections(
+    Object.fromEntries(collapsedRows.map((r) => [r.section_key, true]))
   );
 
   const memberRows = await db.queryAll<{
@@ -135,6 +146,7 @@ export default async function HomePage() {
     <TripsHomeClient
       profile={toPlain(user)}
       initialTrips={toPlain(trips)}
+      initialCollapsedSections={initialCollapsedSections}
       serverTodayIso={getVietnamIsoDate()}
     />
   );

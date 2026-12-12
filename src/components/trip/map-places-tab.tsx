@@ -37,6 +37,7 @@ import {
 } from "@/lib/utils";
 import {
   extractGoogleMapsCid,
+  findMatchingSavedPlace,
   isGoogleMapsUrl,
   normalizeGoogleMapsUrl,
   parseCoordsFromGoogleMapsInput,
@@ -229,6 +230,7 @@ export function MapPlacesTab({
   const [resolvingManualLink, setResolvingManualLink] = useState(false);
   const [activeEmbedCid, setActiveEmbedCid] = useState<string>("");
   const pickRequestIdRef = useRef(0);
+  const resolveLinkReqIdRef = useRef(0);
 
   // Edit saved place name/coords/note state
   const [editingSavedPlace, setEditingSavedPlace] = useState(false);
@@ -247,6 +249,9 @@ export function MapPlacesTab({
   const [manualName, setManualName] = useState("");
   const [manualAddress, setManualAddress] = useState("");
   const [manualMapsLink, setManualMapsLink] = useState("");
+  const [manualGooglePlaceId, setManualGooglePlaceId] = useState<string | null>(
+    null
+  );
   const [manualLat, setManualLat] = useState(String(DEFAULT_CENTER.lat));
   const [manualLng, setManualLng] = useState(String(DEFAULT_CENTER.lng));
   const [manualCategory, setManualCategory] = useState<PlaceCategory>("food");
@@ -399,7 +404,34 @@ export function MapPlacesTab({
   }, [expenses]);
 
   async function handleResolveGoogleMapsLink(rawUrl: string) {
+    const reqId = ++resolveLinkReqIdRef.current;
     const cidFromInput = extractGoogleMapsCid(rawUrl) ?? "";
+    const directCoords = parseCoordsFromGoogleMapsInput(rawUrl);
+
+    // Kiểm tra nhanh ngay trên dữ liệu hiện có nếu link đã có CID khớp địa điểm đã lưu
+    if (cidFromInput) {
+      const quickExisting = findMatchingSavedPlace(places, {
+        googlePlaceId: `gmaps-cid-${cidFromInput}`,
+        lat: directCoords?.lat ?? Number.NaN,
+        lng: directCoords?.lng ?? Number.NaN,
+        googleMapsUri: rawUrl,
+      });
+      if (quickExisting) {
+        setShowResultsDropdown(false);
+        setActiveEmbedQuery("");
+        setActiveEmbedCid("");
+        setMyLocation(null);
+        setDirectionRoute(null);
+        setMultiStopRoute(null);
+        setSelectedSaved(null);
+        setPinnedCandidate(null);
+        setActiveMapPlace(quickExisting);
+        setViewMode("map");
+        toast.info(`Địa điểm "${quickExisting.name}" đã có trong Kho địa điểm!`);
+        return;
+      }
+    }
+
     try {
       setSearching(true);
       const res = await fetch("/api/places/resolve-url", {
@@ -407,7 +439,9 @@ export function MapPlacesTab({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: rawUrl }),
       });
+      if (resolveLinkReqIdRef.current !== reqId) return;
       const data = await res.json();
+      if (resolveLinkReqIdRef.current !== reqId) return;
       if (!res.ok || !data?.place) {
         if (cidFromInput) {
           setActiveEmbedCid(cidFromInput);
@@ -422,6 +456,28 @@ export function MapPlacesTab({
       }
 
       const resolved = data.place as GooglePlaceCandidate;
+      const existing = findMatchingSavedPlace(places, {
+        googlePlaceId: resolved.googlePlaceId,
+        name: resolved.name,
+        lat: resolved.lat,
+        lng: resolved.lng,
+        googleMapsUri: resolved.googleMapsUri,
+      });
+      if (existing) {
+        setShowResultsDropdown(false);
+        setActiveEmbedQuery("");
+        setActiveEmbedCid("");
+        setMyLocation(null);
+        setDirectionRoute(null);
+        setMultiStopRoute(null);
+        setSelectedSaved(null);
+        setPinnedCandidate(null);
+        setActiveMapPlace(existing);
+        setViewMode("map");
+        toast.info(`Địa điểm "${existing.name}" đã có trong Kho địa điểm!`);
+        return;
+      }
+
       setShowResultsDropdown(false);
       setActiveEmbedQuery("");
       setActiveEmbedCid(data.cid || cidFromInput || "");
@@ -440,9 +496,13 @@ export function MapPlacesTab({
         );
       }
     } catch {
-      toast.error("Lỗi khi giải mã link Google Maps");
+      if (resolveLinkReqIdRef.current === reqId) {
+        toast.error("Lỗi khi giải mã link Google Maps");
+      }
     } finally {
-      setSearching(false);
+      if (resolveLinkReqIdRef.current === reqId) {
+        setSearching(false);
+      }
     }
   }
 
@@ -895,13 +955,18 @@ export function MapPlacesTab({
     setActiveEmbedCid("");
     setMyLocation(null);
     setDirectionRoute(null);
-    const already = places.find(
-      (p) => p.google_place_id && p.google_place_id === candidate.googlePlaceId
-    );
+    const already = findMatchingSavedPlace(places, {
+      googlePlaceId: candidate.googlePlaceId,
+      name: candidate.name,
+      lat: candidate.lat,
+      lng: candidate.lng,
+      googleMapsUri: candidate.googleMapsUri,
+    });
     if (already) {
       setPinnedCandidate(null);
       setActiveMapPlace(already);
       setViewMode("map");
+      toast.info(`Địa điểm "${already.name}" đã có trong Kho địa điểm!`);
       return;
     }
     setSelectedSaved(null);
@@ -914,6 +979,7 @@ export function MapPlacesTab({
     setManualName(prefillName);
     setManualAddress(prefillName);
     setManualMapsLink("");
+    setManualGooglePlaceId(null);
     setManualLat(String(mapCenter.lat));
     setManualLng(String(mapCenter.lng));
     setManualCategory("food");
@@ -923,6 +989,8 @@ export function MapPlacesTab({
 
   async function handleMapsLinkChange(url: string) {
     setManualMapsLink(url);
+    const cidFromUrl = extractGoogleMapsCid(url);
+    setManualGooglePlaceId(cidFromUrl ? `gmaps-cid-${cidFromUrl}` : null);
     const parsed = parseCoordsFromGoogleMapsInput(url);
     if (parsed) {
       setManualLat(String(parsed.lat));
@@ -941,6 +1009,7 @@ export function MapPlacesTab({
         const data = await res.json();
         if (res.ok && data?.place) {
           const resolved = data.place as GooglePlaceCandidate;
+          setManualGooglePlaceId(resolved.googlePlaceId || null);
           if (!manualName.trim() || manualName.startsWith("Địa điểm")) {
             setManualName(resolved.name);
           }
@@ -1018,11 +1087,13 @@ export function MapPlacesTab({
         toast.error("Vui lòng nhập tên địa điểm trước khi thêm hoạt động");
         return;
       }
-      const existing = places.find(
-        (p) =>
-          p.google_place_id &&
-          p.google_place_id === pinnedCandidate.googlePlaceId
-      );
+      const existing = findMatchingSavedPlace(places, {
+        googlePlaceId: pinnedCandidate.googlePlaceId,
+        name: pinnedCandidate.name,
+        lat: pinnedCandidate.lat,
+        lng: pinnedCandidate.lng,
+        googleMapsUri: pinnedCandidate.googleMapsUri,
+      });
       if (existing) {
         setPinnedCandidate(null);
         setActiveMapPlace(existing);
@@ -1111,6 +1182,7 @@ export function MapPlacesTab({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          google_place_id: manualGooglePlaceId ?? undefined,
           name: manualName.trim(),
           address: manualAddress.trim() || null,
           lat: latNum,
@@ -1125,8 +1197,13 @@ export function MapPlacesTab({
         toast.error(data.error ?? "Không thể lưu địa điểm");
         return;
       }
-      toast.success("Đã lưu địa điểm vào Dự án!");
+      if (data.alreadySaved) {
+        toast.info(`Địa điểm "${data.place?.name ?? manualName.trim()}" đã có trong Kho địa điểm!`);
+      } else {
+        toast.success("Đã lưu địa điểm vào Dự án!");
+      }
       setOpenManual(false);
+      setManualGooglePlaceId(null);
       setActiveEmbedQuery("");
       setActiveEmbedCid("");
       setPinnedCandidate(null);
@@ -1248,10 +1325,14 @@ export function MapPlacesTab({
                 onClick={() => {
                   setPinnedCandidate(null);
                   setMyLocation(null);
+                  setDirectionRoute(null);
+                  setMultiStopRoute(null);
+                  setSelectedSaved(null);
+                  setEditingSavedPlace(false);
                   setActiveEmbedQuery("");
                   setActiveEmbedCid("");
                   setActiveMapPlace(place);
-                  setSelectedSaved(place);
+                  setViewMode("map");
                 }}
                 className="flex flex-1 items-start gap-3 min-w-0 text-left cursor-pointer"
               >
@@ -1285,15 +1366,29 @@ export function MapPlacesTab({
               </button>
 
               {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => onAddPlaceToItinerary(place)}
-                  title="Thêm hoạt động tại địa điểm này"
-                  aria-label={`Thêm hoạt động tại ${place.name}`}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#241d18] bg-[#b94e2a] text-white shadow-[inset_2px_2px_0_#dd724d,2px_2px_0_#241d18] hover:bg-[#9e3f20] active:translate-y-[1px] transition cursor-pointer"
-                >
-                  <CalendarPlus className="h-4 w-4" />
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingSavedPlace(false);
+                      setSelectedSaved(place);
+                    }}
+                    title="Sửa hoặc thao tác với địa điểm"
+                    aria-label={`Sửa hoặc thao tác với ${place.name}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-none border-2 border-[#241d18] bg-[#f3ede0] text-[#6b442a] shadow-[2px_2px_0_#241d18] hover:bg-[#e7decb] active:translate-y-[1px] transition cursor-pointer"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAddPlaceToItinerary(place)}
+                    title="Thêm hoạt động tại địa điểm này"
+                    aria-label={`Thêm hoạt động tại ${place.name}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-none border-2 border-[#241d18] bg-[#b94e2a] text-white shadow-[inset_2px_2px_0_#dd724d,2px_2px_0_#241d18] hover:bg-[#9e3f20] active:translate-y-[1px] transition cursor-pointer"
+                  >
+                    <CalendarPlus className="h-4 w-4" />
+                  </button>
+                </div>
               )}
             </div>
           );
@@ -1712,6 +1807,8 @@ export function MapPlacesTab({
             <button
               type="button"
               onClick={() => {
+                resolveLinkReqIdRef.current += 1;
+                setSearching(false);
                 setQuery("");
                 setActiveEmbedQuery("");
                 setActiveEmbedCid("");
@@ -1768,9 +1865,7 @@ export function MapPlacesTab({
           )}
         >
           {searchResults.map((item) => {
-            const isSaved = places.some(
-              (p) => p.google_place_id === item.googlePlaceId
-            );
+            const isSaved = Boolean(findMatchingSavedPlace(places, item));
             return (
               <button
                 key={item.googlePlaceId}

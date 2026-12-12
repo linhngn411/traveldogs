@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Calendar, Clock } from "pixelarticons/react";
 import { getTripCountdownParts } from "@/lib/trip-status";
+import { cn } from "@/lib/utils";
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -114,8 +115,10 @@ export function TripCountdownCard({
  */
 export function TripCountdownInlineBadge({
   startDate,
+  className,
 }: {
   startDate: string | null;
+  className?: string;
 }) {
   const trimmedDate = startDate?.trim() || null;
   const nowMs = useLiveNowMs(Boolean(trimmedDate));
@@ -132,7 +135,10 @@ export function TripCountdownInlineBadge({
   return (
     <span
       title="Thời gian còn lại đến ngày khởi hành"
-      className="inline-flex items-center gap-1 border border-[#162920] bg-[#182d24] px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#f2c068]"
+      className={cn(
+        "inline-flex max-w-full shrink-0 items-center gap-1 border border-[#162920] bg-[#182d24] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none whitespace-nowrap tabular-nums text-[#f2c068]",
+        className
+      )}
     >
       <Clock className="h-3 w-3 shrink-0" />
       <span>{text}</span>

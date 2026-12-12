@@ -8,6 +8,8 @@ import { ArrowUpRight, Loader2, Pin } from "lucide-react";
 import {
   Calendar,
   CheckDouble,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Key,
   Logout,
@@ -24,6 +26,7 @@ import {
   getLocalIsoDate,
   getVietnamIsoDate,
   groupAndSortTrips,
+  normalizeCollapsedSections,
   type TripHomeSectionKey,
   type TripLifecycleStatus,
 } from "@/lib/trip-status";
@@ -79,13 +82,33 @@ const STATUS_BADGE_META: Record<
 
 const BUDGET_PRESETS = [3_000_000, 5_000_000, 10_000_000, 15_000_000];
 
+function getCollapseStorageKey(profileId: string): string {
+  return `traveldogs:home-collapsed-sections:${profileId}`;
+}
+
+function writeCollapsedLocalStorage(
+  profileId: string,
+  next: Partial<Record<TripHomeSectionKey, boolean>>
+) {
+  try {
+    window.localStorage.setItem(
+      getCollapseStorageKey(profileId),
+      JSON.stringify(next)
+    );
+  } catch {
+    // Bỏ qua nếu localStorage không khả dụng
+  }
+}
+
 export function TripsHomeClient({
   profile,
   initialTrips,
+  initialCollapsedSections,
   serverTodayIso,
 }: {
   profile: Profile;
   initialTrips: TripMembershipRow[];
+  initialCollapsedSections?: Partial<Record<TripHomeSectionKey, boolean>>;
   serverTodayIso?: string;
 }) {
   const router = useRouter();
@@ -97,6 +120,55 @@ export function TripsHomeClient({
     Object.fromEntries(initialTrips.map((t) => [t.trip.id, t.pinned_at ?? null]))
   );
   const [togglingPinId, setTogglingPinId] = useState<string | null>(null);
+  const [collapsedSections, setCollapsedSections] = useState<
+    Partial<Record<TripHomeSectionKey, boolean>>
+  >(() => normalizeCollapsedSections(initialCollapsedSections));
+
+  useEffect(() => {
+    const normalized = normalizeCollapsedSections(initialCollapsedSections);
+    setCollapsedSections(normalized);
+    writeCollapsedLocalStorage(profile.id, normalized);
+  }, [initialCollapsedSections, profile.id]);
+
+  function persistSectionState(
+    key: TripHomeSectionKey,
+    collapsed: boolean,
+    nextMap: Partial<Record<TripHomeSectionKey, boolean>>
+  ) {
+    writeCollapsedLocalStorage(profile.id, nextMap);
+    void fetch("/api/home/sections", {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ section: key, collapsed }),
+    }).catch(() => {
+      // Giữ trạng thái cục bộ nếu tạm thời mất mạng
+    });
+  }
+
+  function toggleSectionCollapse(key: TripHomeSectionKey) {
+    const nextCollapsed = !collapsedSections[key];
+    const nextMap: Partial<Record<TripHomeSectionKey, boolean>> = {
+      ...collapsedSections,
+    };
+    if (nextCollapsed) {
+      nextMap[key] = true;
+    } else {
+      delete nextMap[key];
+    }
+    setCollapsedSections(nextMap);
+    persistSectionState(key, nextCollapsed, nextMap);
+  }
+
+  function expandSection(key: TripHomeSectionKey) {
+    if (!collapsedSections[key]) return;
+    const nextMap: Partial<Record<TripHomeSectionKey, boolean>> = {
+      ...collapsedSections,
+    };
+    delete nextMap[key];
+    setCollapsedSections(nextMap);
+    persistSectionState(key, false, nextMap);
+  }
 
   useEffect(() => {
     setPinnedMap(
@@ -422,11 +494,12 @@ export function TripsHomeClient({
             </div>
 
             {initialTrips.length > 0 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-t-2 border-dashed border-bamboo-200 bg-[#f9f4e8] px-3 py-2 sm:flex-wrap sm:gap-2 sm:px-5 sm:py-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 border-t-2 border-dashed border-bamboo-200 bg-[#f9f4e8] px-3 py-2.5 sm:gap-2 sm:px-5">
                 {groupedTrips.pinned.length > 0 && (
                   <a
                     href="#section-pinned"
-                    className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#fbf1d6] px-2 py-0.5 text-[11px] font-extrabold text-[#6b442a] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-xs"
+                    onClick={() => expandSection("pinned")}
+                    className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#fbf1d6] px-2 py-1 text-[11px] font-extrabold text-[#6b442a] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:text-xs"
                   >
                     <Pin className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
                     <span>Đã ghim ({groupedTrips.pinned.length})</span>
@@ -434,21 +507,24 @@ export function TripsHomeClient({
                 )}
                 <a
                   href="#section-ongoing"
-                  className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#e7f1ea] px-2 py-0.5 text-[11px] font-extrabold text-[#2e5b45] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-xs"
+                  onClick={() => expandSection("ongoing")}
+                  className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#e7f1ea] px-2 py-1 text-[11px] font-extrabold text-[#2e5b45] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:text-xs"
                 >
                   <Play className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                   <span>Đang diễn ra ({groupedTrips.ongoing.length})</span>
                 </a>
                 <a
                   href="#section-upcoming"
-                  className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#e5f0f4] px-2 py-0.5 text-[11px] font-extrabold text-[#2f5d73] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-xs"
+                  onClick={() => expandSection("upcoming")}
+                  className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#e5f0f4] px-2 py-1 text-[11px] font-extrabold text-[#2f5d73] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:text-xs"
                 >
                   <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                   <span>Lên lịch ({groupedTrips.upcoming.length})</span>
                 </a>
                 <a
                   href="#section-completed"
-                  className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#efe7d6] px-2 py-0.5 text-[11px] font-extrabold text-[#554b41] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-xs"
+                  onClick={() => expandSection("completed")}
+                  className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#efe7d6] px-2 py-1 text-[11px] font-extrabold text-[#554b41] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:text-xs"
                 >
                   <CheckDouble className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                   <span>Đã hoàn thành ({groupedTrips.completed.length})</span>
@@ -538,9 +614,18 @@ export function TripsHomeClient({
               ] as const
             ).map((sec) => {
               const SectionIcon = sec.Icon;
+              const isCollapsed = Boolean(collapsedSections[sec.key]);
+              const contentId = `${sec.id}-content`;
               return (
                 <div key={sec.id} id={sec.id} className="scroll-mt-20 space-y-2.5 sm:space-y-3.5">
-                  <div className="pixel-panel-sm flex items-center justify-between gap-2 px-2.5 py-1.5 sm:gap-3 sm:px-4 sm:py-3">
+                  <button
+                    type="button"
+                    aria-expanded={!isCollapsed}
+                    aria-controls={contentId}
+                    title={isCollapsed ? `Mở nhóm ${sec.title}` : `Thu gọn nhóm ${sec.title}`}
+                    onClick={() => toggleSectionCollapse(sec.key)}
+                    className="pixel-panel-sm flex w-full min-h-[44px] items-center justify-between gap-2 px-2.5 py-1.5 text-left transition hover:bg-[#faf5ea] active:translate-y-[1px] cursor-pointer select-none sm:gap-3 sm:px-4 sm:py-3"
+                  >
                     <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                       <span
                         className={`flex h-6 w-6 sm:h-9 sm:w-9 shrink-0 items-center justify-center border-2 border-[#241d18] shadow-[1px_1px_0_#241d18] sm:shadow-[2px_2px_0_#241d18] ${sec.headerBoxClass}`}
@@ -556,19 +641,33 @@ export function TripsHomeClient({
                         </p>
                       </div>
                     </div>
-                    <span
-                      className={`shrink-0 border-2 border-[#241d18] px-2 py-0.5 font-pixel text-base leading-none tabular-nums shadow-[1px_1px_0_#241d18] sm:px-2.5 sm:py-1 sm:text-lg sm:shadow-[2px_2px_0_#241d18] ${sec.countBadgeClass}`}
-                    >
-                      {sec.items.length}
-                    </span>
-                  </div>
-
-                  {sec.items.length === 0 ? (
-                    <div className="hidden sm:block pixel-slot px-4 py-3 text-xs font-medium text-bamboo-600">
-                      {sec.emptyText}
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                      <span
+                        className={`border-2 border-[#241d18] px-2 py-0.5 font-pixel text-base leading-none tabular-nums shadow-[1px_1px_0_#241d18] sm:px-2.5 sm:py-1 sm:text-lg sm:shadow-[2px_2px_0_#241d18] ${sec.countBadgeClass}`}
+                      >
+                        {sec.items.length}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center border-2 border-[#241d18] bg-[#f3ede0] text-bamboo-900 shadow-[1px_1px_0_#241d18] sm:shadow-[2px_2px_0_#241d18]"
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight className="h-4 w-4" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" />
+                        )}
+                      </span>
                     </div>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+                  </button>
+
+                  {!isCollapsed && (
+                    <div id={contentId}>
+                      {sec.items.length === 0 ? (
+                        <div className="hidden sm:block pixel-slot px-4 py-3 text-xs font-medium text-bamboo-600">
+                          {sec.emptyText}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
                       {sec.items.map(({ trip, members, pinned_at }, idx) => {
                         const lifecycle = classifyTripStatus(trip, todayIso);
                         const statusMeta = STATUS_BADGE_META[lifecycle];
@@ -717,6 +816,8 @@ export function TripsHomeClient({
                           </div>
                         );
                       })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
