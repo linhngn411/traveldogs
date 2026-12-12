@@ -4,7 +4,7 @@ export default function RootLoading() {
   return (
     <PixelCampLoadingScreen
       variant="home"
-      title="Đang dựng trại TravelDogs..."
+      title="Đang tải TravelDogs..."
       subtitle="Đang tải danh sách chuyến đi & nhóm của bạn"
     />
   );

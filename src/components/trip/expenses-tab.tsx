@@ -6,7 +6,6 @@ import imageCompression from "browser-image-compression";
 import {
   ArrowRight,
   Calendar,
-  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -50,6 +49,7 @@ import { VndInput } from "@/components/ui/vnd-input";
 import { CategoryIcon } from "@/components/ui/app-icons";
 import { UserDogAvatar } from "@/components/pixel/dog-avatars";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
+import { ReceiptFilePicker } from "@/components/trip/receipt-file-picker";
 
 interface SignedAttachment extends Attachment {
   signed_url: string | null;
@@ -783,30 +783,18 @@ export function ExpensesTab({
           {subTab === "receipts" && (
             <div className="space-y-3">
               {canEdit && (
-                <label className="pixel-panel-warm flex min-h-[50px] w-full items-center justify-center gap-2 border-dashed px-4 text-sm font-bold text-bamboo-950 hover:bg-[#fffdf7] active:translate-y-[1px] transition cursor-pointer">
-                  {uploadingReceipt ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
-                  ) : (
-                    <Camera className="h-5 w-5" />
-                  )}
-                  <span>
-                    {uploadingReceipt
-                      ? "Đang nén & tải lên..."
-                      : "Chụp / Tải thêm hóa đơn hoặc ảnh chuyến đi"}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    capture="environment"
-                    className="hidden"
+                <div className="space-y-2">
+                  <ReceiptFilePicker
                     disabled={uploadingReceipt}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleUploadReceiptForExpense(f, null, "receipt");
-                      e.target.value = "";
-                    }}
+                    onSelect={(file) => void handleUploadReceiptForExpense(file, null)}
                   />
-                </label>
+                  {uploadingReceipt && (
+                    <p role="status" className="flex items-center gap-2 text-xs text-bamboo-700">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Đang tải lên...
+                    </p>
+                  )}
+                </div>
               )}
 
               {loadingAttachments && signedAttachments.length === 0 ? (
@@ -1471,31 +1459,18 @@ export function ExpensesTab({
               </div>
 
               {canEdit && (
-                <label className="pixel-panel-warm flex min-h-[44px] w-full items-center justify-center gap-2 border-dashed text-xs font-bold text-bamboo-950 hover:bg-[#fffdf7] cursor-pointer">
-                  {uploadingReceipt ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Camera className="h-4 w-4" />
-                  )}
-                  <span>Chụp / Thêm ảnh bill cho khoản chi này</span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    capture="environment"
-                    className="hidden"
+                <div className="space-y-2">
+                  <ReceiptFilePicker
                     disabled={uploadingReceipt}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f)
-                        void handleUploadReceiptForExpense(
-                          f,
-                          selectedExpenseLive.id,
-                          "receipt"
-                        );
-                      e.target.value = "";
-                    }}
+                    onSelect={(file) => void handleUploadReceiptForExpense(file, selectedExpenseLive.id)}
                   />
-                </label>
+                  {uploadingReceipt && (
+                    <p role="status" className="flex items-center gap-2 text-xs text-bamboo-700">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Đang tải lên...
+                    </p>
+                  )}
+                </div>
               )}
             </div>
 

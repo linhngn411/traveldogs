@@ -22,10 +22,10 @@ export default async function InvitePage({
 
         <div className="space-y-1.5">
           <h1 className="font-pixel text-3xl leading-none text-bamboo-950">
-            Lời mời tham gia Project
+            Lời mời tham gia Dự án
           </h1>
           <p className="text-xs text-bamboo-600 leading-relaxed">
-            Tài khoản của bạn sẽ chỉ được cấp quyền truy cập đúng Project du
+            Tài khoản của bạn sẽ chỉ được cấp quyền truy cập đúng Dự án du
             lịch trong lời mời này.
           </p>
         </div>

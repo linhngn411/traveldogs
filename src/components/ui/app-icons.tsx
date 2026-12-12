@@ -1,10 +1,10 @@
 "use client";
 
 import type * as React from "react";
+import { Utensils } from "lucide-react";
 import {
   Anchor,
   Bed,
-  Cake,
   Camera,
   Car,
   Card,
@@ -26,9 +26,7 @@ import type { ActivityType, ExpenseCategory, PlaceCategory } from "@/types/datab
 
 export type CategoryKey = ActivityType | ExpenseCategory | PlaceCategory;
 
-export type PixelIconComponent = (
-  props: React.SVGProps<SVGSVGElement>
-) => React.JSX.Element;
+type IconComponent = React.ComponentType<React.SVGProps<SVGSVGElement>>;
 
 export type TripIconKey =
   | "tent"
@@ -45,28 +43,28 @@ export type TripIconKey =
 export const TRIP_ICON_CHOICES: Array<{
   key: TripIconKey;
   label: string;
-  Icon: PixelIconComponent;
+  Icon: IconComponent;
 }> = [
-  { key: "tent", label: "Cắm trại bên hồ", Icon: Tent },
+  { key: "tent", label: "Ven hồ", Icon: Tent },
   { key: "trees", label: "Rừng thông", Icon: TreePine },
-  { key: "fire", label: "Lửa trại", Icon: Fire },
+  { key: "fire", label: "Ánh lửa", Icon: Fire },
   { key: "waves", label: "Câu cá / Hồ", Icon: Fish },
   { key: "anchor", label: "Bến thuyền", Icon: Anchor },
   { key: "plane", label: "Du ngoạn thuyền", Icon: Ship },
-  { key: "utensils", label: "BBQ & Ẩm thực", Icon: Cake },
+  { key: "utensils", label: "BBQ & Ẩm thực", Icon: Utensils },
   { key: "compass", label: "Thám hiểm", Icon: Compass },
   { key: "camera", label: "Săn ảnh", Icon: Camera },
   { key: "luggage", label: "Hành trang", Icon: Suitcase },
 ];
 
-const TRIP_ICON_MAP: Record<string, PixelIconComponent> = {
+const TRIP_ICON_MAP: Record<string, IconComponent> = {
   tent: Tent,
   trees: TreePine,
   fire: Fire,
   mountain: Sun,
   waves: Fish,
   anchor: Anchor,
-  utensils: Cake,
+  utensils: Utensils,
   plane: Ship,
   bike: Car,
   compass: Compass,
@@ -76,7 +74,7 @@ const TRIP_ICON_MAP: Record<string, PixelIconComponent> = {
   "🌿": TreePine,
   "⛰️": Sun,
   "🏖️": Anchor,
-  "🍜": Cake,
+  "🍜": Utensils,
   "✈️": Ship,
   "🏕️": Tent,
   "🛵": Car,
@@ -85,8 +83,8 @@ const TRIP_ICON_MAP: Record<string, PixelIconComponent> = {
   "🇹🇭": Suitcase,
 };
 
-const CATEGORY_ICON_MAP: Record<CategoryKey, PixelIconComponent> = {
-  food: Cake,
+const CATEGORY_ICON_MAP: Record<CategoryKey, IconComponent> = {
+  food: Utensils,
   coffee: Coffee,
   photo: Camera,
   travel: Car,
@@ -99,7 +97,7 @@ const CATEGORY_ICON_MAP: Record<CategoryKey, PixelIconComponent> = {
 };
 
 /**
- * Icon Pixel Art (24×24 pixelarticons) kế thừa màu qua `currentColor` — đổi màu mượt theo hệ màu cắm trại ven hồ.
+ * Icon kế thừa màu qua `currentColor`.
  */
 export function TripIcon({
   icon,

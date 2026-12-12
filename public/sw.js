@@ -1,6 +1,6 @@
 /* TravelDogs 2.0 Service Worker — An toàn, nhẹ, hỗ trợ offline fallback */
 
-const CACHE_NAME = "traveldogs-pwa-v2";
+const CACHE_NAME = "traveldogs-pwa-v3";
 const PRECACHE_URLS = [
   "/offline",
   "/manifest.json",
@@ -54,7 +54,7 @@ self.addEventListener("fetch", (event) => {
   // Trang HTML điều hướng: ưu tiên mạng (Network-first), mất mạng fallback về /offline
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request).catch(async () => {
+      fetch(request, { redirect: "manual" }).catch(async () => {
         const offline = await caches.match("/offline");
         return offline || new Response("Offline", { status: 503 });
       })

@@ -4,16 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
-  ArrowDown,
-  ArrowUp,
   ArrowUpDown,
   BookmarkPlus,
   Bus,
   CalendarPlus,
   Car,
-  Check,
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
   Footprints,
   Layers,
@@ -23,8 +18,6 @@ import {
   MapPin,
   Navigation,
   Pencil,
-  Route,
-  Sparkles,
   X,
 } from "lucide-react";
 import type { GooglePlaceCandidate, SavedPlace } from "@/types/database";
@@ -33,12 +26,15 @@ import {
   buildGoogleMapsExternalUrl,
   buildGoogleMapsMultiStopExternalUrl,
 } from "@/lib/google-maps-url";
+import { MAX_ROUTE_API_STOPS } from "@/lib/route-optimizer";
 import type {
   DayRouteGroup,
   InAppDirectionRoute,
   MultiStopRouteState,
 } from "@/components/trip/google-maps-embed";
 import { PixelSelect } from "@/components/ui/pixel-select";
+import { usePersistentChoice } from "@/lib/use-persistent-state";
+import { RoutePanel } from "@/components/trip/route-panel";
 import { cn } from "@/lib/utils";
 
 interface InteractivePinMapProps {
@@ -183,7 +179,6 @@ export function InteractivePinMap({
   locatingMe = false,
   savingQuick = false,
   addingActivity = false,
-  dayRouteGroups = [],
   directionRoute = null,
   multiStopRoute = null,
   onPickCoords,
@@ -195,13 +190,11 @@ export function InteractivePinMap({
   onUseMyLocationAsOrigin,
   onSwapDirection,
   onCloseDirection,
-  onSelectMultiStopDay,
   onMoveMultiStop,
   onRemoveMultiStop,
   onAddPlaceToMultiStop,
   onOptimizeMultiStop,
   onApplyMultiStopToDay,
-  onChangeMultiStopMode,
   onCloseMultiStop,
   onAddActivity,
   onQuickSave,
@@ -221,8 +214,11 @@ export function InteractivePinMap({
   onSelectSavedRef.current = onSelectSavedPlace;
 
   const lastPickedRef = useRef<string>("");
-  const [layer, setLayer] = useState<"street" | "satellite">("street");
-  const [multiStopExpanded, setMultiStopExpanded] = useState(true);
+  const [layer, setLayer] = usePersistentChoice<"street" | "satellite">(
+    "td_osm_map_layer",
+    "street",
+    ["street", "satellite"]
+  );
   const [osmRoute, setOsmRoute] = useState<OsmRouteGeometryState>({
     loading: false,
     coordinates: [],
@@ -357,13 +353,13 @@ export function InteractivePinMap({
 
   // Gọi OSRM route geometry qua API nội bộ để vẽ đường thực tế bám theo phố trên OpenStreetMap
   useEffect(() => {
-    if (!activeRouteRequest) {
+    if (!activeRouteRequest || activeRouteRequest.stops.length > MAX_ROUTE_API_STOPS) {
       setOsmRoute({
         loading: false,
-        coordinates: [],
+        coordinates: activeRouteRequest?.stops.map((s) => [s.lat, s.lng]) ?? [],
         distanceKm: null,
         durationMin: null,
-        source: null,
+        source: activeRouteRequest ? "estimate" : null,
       });
       return;
     }
@@ -459,23 +455,34 @@ export function InteractivePinMap({
       dashArray: isEstimate ? "10 8" : undefined,
     }).addTo(routeGroup);
 
-    // Đánh dấu từng điểm dừng trên tuyến (A -> B hoặc 1 -> 2 -> 3...)
+    // Đánh dấu từng điểm dừng trên tuyến (A -> B hoặc 1 -> 2 -> 3...). Điểm lặp lại nhiều lần hiện nhiều số.
+    const total = activeRouteRequest.stops.length;
+    const groups = new Map<
+      string,
+      { stop: (typeof activeRouteRequest.stops)[number]; idxs: number[] }
+    >();
     activeRouteRequest.stops.forEach((stop, idx) => {
+      const key = `${stop.lat.toFixed(5)},${stop.lng.toFixed(5)}`;
+      const g = groups.get(key);
+      if (g) g.idxs.push(idx);
+      else groups.set(key, { stop, idxs: [idx] });
+    });
+    groups.forEach(({ stop, idxs }) => {
       const badge =
         activeRouteRequest.kind === "single"
-          ? idx === 0
-            ? "A"
-            : "B"
-          : String(idx + 1);
+          ? idxs.map((i) => (i === 0 ? "A" : "B")).join(",")
+          : idxs.map((i) => String(i + 1)).join(",");
+      const first = idxs[0];
+      const last = idxs[idxs.length - 1];
       const accent =
-        idx === 0
+        first === 0
           ? "#2f5d73"
-          : idx === activeRouteRequest.stops.length - 1
+          : last === total - 1
             ? "#2e5b45"
             : "#b94e2a";
       L.marker([stop.lat, stop.lng], {
         icon: createRouteStopIcon(badge, stop.name, accent),
-        zIndexOffset: 750 + idx,
+        zIndexOffset: 750 + first,
       }).addTo(routeGroup);
     });
 
@@ -642,257 +649,29 @@ export function InteractivePinMap({
 
       {/* 1. Bảng CHUỖI CHỈ ĐƯỜNG nhiều chặng trên OpenStreetMap */}
       {hasMultiStop && multiStopRoute ? (
-        <div className="absolute inset-x-2.5 bottom-24 lg:inset-x-3 lg:bottom-3 z-[400] mx-auto max-w-xl">
-          <div className="pixel-panel p-3 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setMultiStopExpanded((v) => !v)}
-                className="flex items-center gap-1.5 text-left cursor-pointer"
-              >
-                <Route className="h-4 w-4 text-[#b94e2a] shrink-0" />
-                <span className="text-xs font-extrabold text-bamboo-950">
-                  {multiStopRoute.dayLabel
-                    ? `Lộ trình ${multiStopRoute.dayLabel}`
-                    : "Chuỗi chỉ đường"}{" "}
-                  ({multiStopRoute.stops.length} điểm)
-                </span>
-                {osmRoute.loading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#b94e2a]" />
-                ) : (multiStopRoute.metrics || osmRoute.distanceKm !== null) && (
-                  <span className="border border-[#241d18] bg-[#233d32] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#f2c068]">
-                    {osmRoute.distanceKm ?? multiStopRoute.metrics?.totalDistanceKm} km · ~
-                    {osmRoute.durationMin ?? multiStopRoute.metrics?.totalDurationMin} phút
-                  </span>
-                )}
-                {typeof multiStopRoute.savedKm === "number" &&
-                  multiStopRoute.savedKm > 0 && (
-                    <span className="bg-[#e7f1ea] border border-[#2e5b45] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#2e5b45]">
-                      -{multiStopRoute.savedKm} km
-                    </span>
-                  )}
-              </button>
-
-              <div className="flex items-center gap-1">
-                {(
-                  [
-                    { id: "d", label: "Xe", icon: Car },
-                    { id: "w", label: "Đi bộ", icon: Footprints },
-                    { id: "r", label: "Bus", icon: Bus },
-                  ] as const
-                ).map((m) => {
-                  const Icon = m.icon;
-                  const active = multiStopRoute.mode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => onChangeMultiStopMode?.(m.id)}
-                      className={cn(
-                        "flex h-7 items-center gap-1 rounded-none border-2 px-2 text-[11px] font-bold transition cursor-pointer",
-                        active
-                          ? "border-[#162920] bg-[#233d32] text-[#f2c068]"
-                          : "border-[#241d18]/40 bg-[#fffdf7] text-bamboo-700"
-                      )}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">{m.label}</span>
-                    </button>
-                  );
-                })}
-
-                <button
-                  type="button"
-                  onClick={() => setMultiStopExpanded((v) => !v)}
-                  aria-label={multiStopExpanded ? "Thu gọn" : "Mở rộng"}
-                  className="flex h-7 w-7 items-center justify-center border-2 border-[#241d18] bg-[#fffdf7] text-bamboo-700 cursor-pointer"
-                >
-                  {multiStopExpanded ? (
-                    <ChevronDown className="h-4 w-4" />
-                  ) : (
-                    <ChevronUp className="h-4 w-4" />
-                  )}
-                </button>
-
-                {onCloseMultiStop && (
-                  <button
-                    type="button"
-                    onClick={onCloseMultiStop}
-                    aria-label="Đóng chuỗi chỉ đường"
-                    className="flex h-7 w-7 items-center justify-center border-2 border-[#241d18] bg-[#fffdf7] text-bamboo-700 cursor-pointer"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {multiStopExpanded && (
-              <>
-                {onSelectMultiStopDay && dayRouteGroups.length > 0 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                    {dayRouteGroups.map((group) => {
-                      const isActive = multiStopRoute.dayId === group.dayId;
-                      return (
-                        <button
-                          key={group.dayId}
-                          type="button"
-                          onClick={() => onSelectMultiStopDay(group.dayId)}
-                          className={cn(
-                            "inline-flex shrink-0 items-center gap-1 border-2 px-2.5 py-1 text-[11px] font-bold transition cursor-pointer",
-                            isActive
-                              ? "border-[#162920] bg-[#233d32] text-[#f2c068]"
-                              : "border-[#241d18]/40 bg-[#fffdf7] text-bamboo-700"
-                          )}
-                        >
-                          <span className="max-w-[110px] truncate">
-                            {group.dayLabel}
-                          </span>
-                          <span className="tabular-nums text-[10px] opacity-80">
-                            ({group.stops.length})
-                          </span>
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      onClick={() => onSelectMultiStopDay("custom")}
-                      className={cn(
-                        "inline-flex shrink-0 items-center gap-1 border-2 px-2.5 py-1 text-[11px] font-bold transition cursor-pointer",
-                        !multiStopRoute.dayId
-                          ? "border-[#162920] bg-[#233d32] text-[#f2c068]"
-                          : "border-[#241d18]/40 bg-[#fffdf7] text-bamboo-700"
-                      )}
-                    >
-                      Tự chọn
-                    </button>
-                  </div>
-                )}
-
-                <div className="max-h-40 overflow-y-auto space-y-1 pr-0.5">
-                  {multiStopRoute.stops.map((stop, idx) => {
-                    const leg = multiStopRoute.metrics?.legs[idx];
-                    return (
-                      <div key={`${stop.id}-${idx}`}>
-                        <div className="flex items-center gap-2 border-2 border-[#241d18] bg-[#fffdf7] px-2.5 py-1.5">
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center border border-[#162920] bg-[#233d32] text-[10px] font-extrabold tabular-nums text-[#f2c068]">
-                            {idx + 1}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate text-xs font-bold text-bamboo-950">
-                            {stop.name}
-                          </span>
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              disabled={idx === 0 || multiStopRoute.optimizing}
-                              onClick={() => onMoveMultiStop?.(idx, idx - 1)}
-                              aria-label="Đưa lên trước"
-                              className="flex h-7 w-7 items-center justify-center text-bamboo-600 hover:bg-bamboo-100 disabled:opacity-30 cursor-pointer"
-                            >
-                              <ArrowUp className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={
-                                idx === multiStopRoute.stops.length - 1 ||
-                                multiStopRoute.optimizing
-                              }
-                              onClick={() => onMoveMultiStop?.(idx, idx + 1)}
-                              aria-label="Đưa xuống sau"
-                              className="flex h-7 w-7 items-center justify-center text-bamboo-600 hover:bg-bamboo-100 disabled:opacity-30 cursor-pointer"
-                            >
-                              <ArrowDown className="h-3.5 w-3.5" />
-                            </button>
-                            {multiStopRoute.stops.length > 2 && (
-                              <button
-                                type="button"
-                                disabled={multiStopRoute.optimizing}
-                                onClick={() => onRemoveMultiStop?.(idx)}
-                                aria-label="Bỏ khỏi chuỗi"
-                                className="flex h-7 w-7 items-center justify-center text-red-600 hover:bg-red-50 cursor-pointer"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        {leg && idx < multiStopRoute.stops.length - 1 && (
-                          <div className="flex items-center gap-1.5 pl-4 py-0.5 text-[10px] font-semibold tabular-nums text-bamboo-600">
-                            <span>↓</span>
-                            <span>
-                              {leg.distanceKm} km · ~{leg.durationMin} phút
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {onAddPlaceToMultiStop &&
-                  places.some(
-                    (p) => !multiStopRoute.stops.some((s) => s.id === p.id)
-                  ) && (
-                    <PixelSelect
-                      size="sm"
-                      value=""
-                      placeholder="+ Thêm địa điểm đã lưu vào chuỗi..."
-                      ariaLabel="Thêm địa điểm vào chuỗi"
-                      onValueChange={(val) => {
-                        if (val) onAddPlaceToMultiStop(val);
-                      }}
-                      options={places
-                        .filter(
-                          (p) => !multiStopRoute.stops.some((s) => s.id === p.id)
-                        )
-                        .map((p) => ({
-                          value: p.id,
-                          label: p.name,
-                        }))}
-                    />
-                  )}
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {onOptimizeMultiStop && multiStopRoute.stops.length >= 3 && (
-                    <button
-                      type="button"
-                      disabled={multiStopRoute.optimizing}
-                      onClick={onOptimizeMultiStop}
-                      className="flex h-9 flex-1 items-center justify-center gap-1.5 border-2 border-[#241d18] bg-[#b94e2a] px-3 text-xs font-bold text-white shadow-[2px_2px_0_#241d18] hover:bg-[#9e3f20] active:translate-y-[1px] transition cursor-pointer disabled:opacity-60"
-                    >
-                      {multiStopRoute.optimizing ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5" />
-                      )}
-                      <span>Tối ưu đường ngắn nhất</span>
-                    </button>
-                  )}
-
-                  {canEdit &&
-                    multiStopRoute.dayId &&
-                    multiStopRoute.stops.filter((s) => Boolean(s.itemId))
-                      .length >= 2 &&
-                    onApplyMultiStopToDay && (
-                      <button
-                        type="button"
-                        disabled={multiStopRoute.applyingOrder}
-                        onClick={onApplyMultiStopToDay}
-                        className="flex h-9 items-center justify-center gap-1.5 border-2 border-[#162920] bg-[#233d32] px-3 text-xs font-bold text-[#f6f1e3] shadow-[2px_2px_0_#162920] hover:bg-[#182d24] active:translate-y-[1px] transition cursor-pointer disabled:opacity-60"
-                      >
-                        {multiStopRoute.applyingOrder ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5 text-[#f2c068]" />
-                        )}
-                        <span>Áp dụng vào lịch ngày</span>
-                      </button>
-                    )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        <RoutePanel
+          key={multiStopRoute.dayId ?? multiStopRoute.dayLabel ?? "custom-route"}
+          route={multiStopRoute}
+          places={places}
+          canEdit={canEdit}
+          loading={osmRoute.loading}
+          distanceKm={osmRoute.distanceKm}
+          durationMin={osmRoute.durationMin}
+          zIndexClass="z-[400]"
+          onFocusStop={(stop) => {
+            const map = mapRef.current;
+            if (!map) return;
+            map.flyTo([stop.lat, stop.lng], Math.max(map.getZoom(), 16), {
+              duration: 0.6,
+            });
+          }}
+          onMoveStop={onMoveMultiStop}
+          onRemoveStop={onRemoveMultiStop}
+          onAddPlace={onAddPlaceToMultiStop}
+          onOptimize={onOptimizeMultiStop}
+          onApplyToDay={onApplyMultiStopToDay}
+          onClose={onCloseMultiStop}
+        />
       ) : directionRoute ? (
         /* 2. Bảng CHỈ ĐƯỜNG TRỰC TIẾP 2 điểm ngay trên OpenStreetMap */
         <div className="absolute inset-x-2.5 bottom-24 lg:inset-x-3 lg:bottom-3 z-[400] mx-auto max-w-lg">

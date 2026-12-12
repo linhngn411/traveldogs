@@ -165,8 +165,9 @@ export function buildGoogleMapsDirectionsEmbedUrl(options: {
   destination: string;
   mode?: GoogleDirectionMode;
   layer?: GoogleMapLayer;
+  center?: { lat: number; lng: number; zoom?: number };
 }): string {
-  const { origin, destination, mode = "d", layer = "m" } = options;
+  const { origin, destination, mode = "d", layer = "m", center } = options;
   const params = new URLSearchParams({
     saddr: origin,
     daddr: destination,
@@ -176,6 +177,10 @@ export function buildGoogleMapsDirectionsEmbedUrl(options: {
     ie: "UTF8",
     output: "embed",
   });
+  if (center) {
+    params.set("ll", `${center.lat},${center.lng}`);
+    params.set("z", String(center.zoom ?? 16));
+  }
   return `https://maps.google.com/maps?${params.toString()}`;
 }
 
@@ -187,8 +192,9 @@ export function buildGoogleMapsMultiStopEmbedUrl(options: {
   stops: Array<{ lat: number; lng: number }>;
   mode?: GoogleDirectionMode;
   layer?: GoogleMapLayer;
+  center?: { lat: number; lng: number; zoom?: number };
 }): string {
-  const { stops, mode = "d", layer = "m" } = options;
+  const { stops, mode = "d", layer = "m", center } = options;
   if (stops.length < 2) {
     const first = stops[0];
     return buildGoogleMapsEmbedUrl({
@@ -208,6 +214,7 @@ export function buildGoogleMapsMultiStopEmbedUrl(options: {
     destination: destinationChain,
     mode,
     layer,
+    center,
   });
 }
 
@@ -341,4 +348,170 @@ function isValidLatLng(lat: number, lng: number): boolean {
     lng >= -180 &&
     lng <= 180
   );
+}
+
+export interface PlaceMatchTarget {
+  googlePlaceId?: string | null;
+  name?: string | null;
+  lat: number;
+  lng: number;
+  googleMapsUri?: string | null;
+}
+
+export interface SavedPlaceLike {
+  id: string;
+  google_place_id?: string | null;
+  name: string;
+  lat: number;
+  lng: number;
+  google_maps_uri?: string | null;
+}
+
+/**
+ * Chuẩn hóa tên địa điểm để so khớp trùng lặp (bỏ dấu tiếng Việt, bỏ ký tự đặc biệt).
+ */
+export function normalizePlaceName(name: string | null | undefined): string {
+  if (!name) return "";
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function isGenericPlaceName(name: string | null | undefined): boolean {
+  const norm = normalizePlaceName(name);
+  return (
+    !norm ||
+    norm.startsWith("dia diem google maps") ||
+    norm.startsWith("diem ghim")
+  );
+}
+
+/**
+ * Trích xuất Google Maps CID từ `google_place_id` (`gmaps-cid-...`) hoặc `google_maps_uri`.
+ */
+export function resolvePlaceCid(
+  googlePlaceId?: string | null,
+  googleMapsUri?: string | null
+): string | null {
+  if (googlePlaceId) {
+    const cidMatch = googlePlaceId.trim().match(/^gmaps-cid-(\d{5,30})$/);
+    if (cidMatch) return cidMatch[1];
+  }
+  if (googleMapsUri) {
+    return extractGoogleMapsCid(googleMapsUri);
+  }
+  return null;
+}
+
+function canonicalPlaceUrlKey(uri?: string | null): string | null {
+  if (!uri) return null;
+  const normalized = normalizeGoogleMapsUrl(uri);
+  if (!normalized || isCoordinateOnlyGoogleMapsUrl(normalized)) return null;
+  try {
+    const u = new URL(normalized);
+    u.searchParams.delete("entry");
+    u.searchParams.delete("g_ep");
+    u.searchParams.delete("hl");
+    return `${u.origin}${u.pathname}${u.search}`;
+  } catch {
+    return normalized;
+  }
+}
+
+function flatDistanceKm(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number {
+  const latScale = 111.32;
+  const avgLatRad = (((a.lat + b.lat) / 2) * Math.PI) / 180;
+  const lngScale = 111.32 * Math.cos(avgLatRad);
+  const dy = (b.lat - a.lat) * latScale;
+  const dx = (b.lng - a.lng) * lngScale;
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Kiểm tra xem một địa điểm sắp thêm/vừa giải mã có trùng với địa điểm nào đã lưu
+ * trong Kho địa điểm của Dự án hay không.
+ */
+export function findMatchingSavedPlace<T extends SavedPlaceLike>(
+  savedPlaces: readonly T[],
+  target: PlaceMatchTarget
+): T | null {
+  const targetGooglePlaceId = target.googlePlaceId?.trim() || null;
+  const targetCid = resolvePlaceCid(targetGooglePlaceId, target.googleMapsUri);
+  const targetUrlKey = canonicalPlaceUrlKey(target.googleMapsUri);
+  const targetNormName = normalizePlaceName(target.name);
+  const targetIsGeneric = isGenericPlaceName(target.name);
+  const hasValidTargetCoords =
+    Number.isFinite(target.lat) && Number.isFinite(target.lng);
+
+  for (const existing of savedPlaces) {
+    const existingGoogleId = existing.google_place_id?.trim() || null;
+
+    // 1. Trùng chính xác google_place_id
+    if (
+      targetGooglePlaceId &&
+      existingGoogleId &&
+      targetGooglePlaceId === existingGoogleId
+    ) {
+      return existing;
+    }
+
+    // 2. Trùng Google Maps CID (kể cả khi 1 link là ?cid=..., link kia là /maps/place/...!1s0x...:0x... hoặc maps.app.goo.gl)
+    const existingCid = resolvePlaceCid(
+      existingGoogleId,
+      existing.google_maps_uri
+    );
+    if (targetCid && existingCid && targetCid === existingCid) {
+      return existing;
+    }
+
+    // 3. Trùng URL Google Maps chuẩn hóa (bỏ các tham số tracking như entry, g_ep)
+    if (targetUrlKey) {
+      const existingUrlKey = canonicalPlaceUrlKey(existing.google_maps_uri);
+      if (existingUrlKey && existingUrlKey === targetUrlKey) {
+        return existing;
+      }
+    }
+
+    // 4. So khớp theo tọa độ gần nhau + tên địa điểm
+    if (
+      hasValidTargetCoords &&
+      Number.isFinite(existing.lat) &&
+      Number.isFinite(existing.lng)
+    ) {
+      const distKm = flatDistanceKm(
+        { lat: Number(existing.lat), lng: Number(existing.lng) },
+        { lat: target.lat, lng: target.lng }
+      );
+      const existingNormName = normalizePlaceName(existing.name);
+
+      if (distKm <= 0.005 && (targetIsGeneric || isGenericPlaceName(existing.name))) {
+        return existing;
+      }
+
+      if (targetNormName && existingNormName) {
+        const isExactName = targetNormName === existingNormName;
+        const minLen = Math.min(targetNormName.length, existingNormName.length);
+        const isContainedName =
+          minLen >= 5 &&
+          (targetNormName.includes(existingNormName) ||
+            existingNormName.includes(targetNormName));
+
+        if (distKm <= 0.035 && (isExactName || isContainedName)) {
+          return existing;
+        }
+        if (distKm <= 0.4 && isExactName && minLen >= 10) {
+          return existing;
+        }
+      }
+    }
+  }
+
+  return null;
 }

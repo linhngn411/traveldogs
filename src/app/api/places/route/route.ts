@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
+  MAX_ROUTE_API_STOPS,
   buildEstimatedDistanceMatrix,
   computeRouteMetricsFromMatrix,
   optimizeStopOrder,
@@ -21,7 +22,7 @@ const routeRequestSchema = z.object({
       })
     )
     .min(2)
-    .max(15),
+    .max(MAX_ROUTE_API_STOPS),
   optimize: z.boolean().optional().default(false),
   keepFirst: z.boolean().optional().default(true),
   includeGeometry: z.boolean().optional().default(false),

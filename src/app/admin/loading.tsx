@@ -5,7 +5,7 @@ export default function AdminLoading() {
     <PixelCampLoadingScreen
       variant="admin"
       title="Đang mở bảng quản trị..."
-      subtitle="Đang tải danh sách tài khoản & phân quyền Project"
+      subtitle="Đang tải danh sách tài khoản & phân quyền Dự án"
     />
   );
 }

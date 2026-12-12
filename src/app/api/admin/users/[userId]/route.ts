@@ -46,21 +46,21 @@ export async function PATCH(
   const nextActive =
     d.is_active !== undefined ? d.is_active : Boolean(target.is_active);
 
-  // Bảo vệ: không tự khóa hoặc tự hạ quyền Admin đang đăng nhập
+  // Bảo vệ: không tự khóa hoặc tự hạ quyền Normal Dog đang đăng nhập
   if (isSelf && d.is_active === false) {
     return NextResponse.json(
-      { error: "Không thể tự khóa tài khoản Admin đang đăng nhập" },
+      { error: "Không thể tự khóa tài khoản Normal Dog đang đăng nhập" },
       { status: 400 }
     );
   }
   if (isSelf && d.system_role === "user") {
     return NextResponse.json(
-      { error: "Không thể tự hạ quyền tài khoản Admin đang đăng nhập" },
+      { error: "Không thể tự hạ quyền tài khoản Normal Dog đang đăng nhập" },
       { status: 400 }
     );
   }
 
-  // Bảo vệ: luôn giữ ít nhất 1 tài khoản Admin đang hoạt động trong hệ thống
+  // Bảo vệ: luôn giữ ít nhất 1 tài khoản Normal Dog đang hoạt động trong hệ thống
   const wasActiveAdmin =
     target.system_role === "admin" && Boolean(target.is_active);
   const willBeActiveAdmin = nextRole === "admin" && nextActive;
@@ -70,7 +70,7 @@ export async function PATCH(
     );
     if (Number(activeAdmins?.cnt ?? 0) <= 1) {
       return NextResponse.json(
-        { error: "Phải giữ lại ít nhất 1 tài khoản Admin đang hoạt động" },
+        { error: "Phải giữ lại ít nhất 1 tài khoản Normal Dog đang hoạt động" },
         { status: 400 }
       );
     }
@@ -213,7 +213,7 @@ export async function DELETE(
 
   if (target.id === auth.user.id) {
     return NextResponse.json(
-      { error: "Không thể tự xóa tài khoản Admin đang đăng nhập" },
+      { error: "Không thể tự xóa tài khoản Normal Dog đang đăng nhập" },
       { status: 400 }
     );
   }
@@ -224,7 +224,7 @@ export async function DELETE(
     );
     if (Number(activeAdmins?.cnt ?? 0) <= 1) {
       return NextResponse.json(
-        { error: "Không thể xóa tài khoản Admin đang hoạt động cuối cùng" },
+        { error: "Không thể xóa tài khoản Normal Dog đang hoạt động cuối cùng" },
         { status: 400 }
       );
     }

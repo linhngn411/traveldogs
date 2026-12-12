@@ -1,14 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowUpRight, Loader2 } from "lucide-react";
+import { ArrowUpRight, Loader2, Pin } from "lucide-react";
 import {
   Calendar,
+  CheckDouble,
+  ChevronDown,
+  ChevronRight,
+  Clock,
   Key,
   Logout,
+  Play,
   Plus,
   Shield,
   Users,
@@ -16,6 +21,16 @@ import {
 } from "pixelarticons/react";
 import type { Profile, Trip, TripRole } from "@/types/database";
 import { formatDateRange, formatVnd } from "@/lib/utils";
+import {
+  classifyTripStatus,
+  getLocalIsoDate,
+  getVietnamIsoDate,
+  groupAndSortTrips,
+  normalizeCollapsedSections,
+  type TripHomeSectionKey,
+  type TripLifecycleStatus,
+} from "@/lib/trip-status";
+import { TripCountdownCard } from "@/components/trip/trip-countdown";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { VndInput } from "@/components/ui/vnd-input";
@@ -37,6 +52,7 @@ import {
 interface TripMembershipRow {
   role: TripRole;
   joined_at: string;
+  pinned_at?: string | null;
   trip: Trip;
   members: Array<{
     id: string;
@@ -46,20 +62,215 @@ interface TripMembershipRow {
   }>;
 }
 
+const STATUS_BADGE_META: Record<
+  TripLifecycleStatus,
+  { text: string; badgeClass: string }
+> = {
+  ongoing: {
+    text: "ĐANG ĐI",
+    badgeClass: "bg-[#e7f1ea] text-[#2e5b45]",
+  },
+  upcoming: {
+    text: "LÊN LỊCH",
+    badgeClass: "bg-[#e5f0f4] text-[#2f5d73]",
+  },
+  completed: {
+    text: "HOÀN THÀNH",
+    badgeClass: "bg-[#efe7d6] text-[#554b41]",
+  },
+};
+
 const BUDGET_PRESETS = [3_000_000, 5_000_000, 10_000_000, 15_000_000];
+
+function getCollapseStorageKey(profileId: string): string {
+  return `traveldogs:home-collapsed-sections:${profileId}`;
+}
+
+function writeCollapsedLocalStorage(
+  profileId: string,
+  next: Partial<Record<TripHomeSectionKey, boolean>>
+) {
+  try {
+    window.localStorage.setItem(
+      getCollapseStorageKey(profileId),
+      JSON.stringify(next)
+    );
+  } catch {
+    // Bỏ qua nếu localStorage không khả dụng
+  }
+}
 
 export function TripsHomeClient({
   profile,
   initialTrips,
+  initialCollapsedSections,
+  serverTodayIso,
 }: {
   profile: Profile;
   initialTrips: TripMembershipRow[];
+  initialCollapsedSections?: Partial<Record<TripHomeSectionKey, boolean>>;
+  serverTodayIso?: string;
 }) {
   const router = useRouter();
   const isAdmin = profile.system_role === "admin";
+  const [todayIso, setTodayIso] = useState(
+    () => serverTodayIso ?? getVietnamIsoDate()
+  );
+  const [pinnedMap, setPinnedMap] = useState<Record<string, string | null>>(() =>
+    Object.fromEntries(initialTrips.map((t) => [t.trip.id, t.pinned_at ?? null]))
+  );
+  const [togglingPinId, setTogglingPinId] = useState<string | null>(null);
+  const [collapsedSections, setCollapsedSections] = useState<
+    Partial<Record<TripHomeSectionKey, boolean>>
+  >(() => normalizeCollapsedSections(initialCollapsedSections));
+
+  useEffect(() => {
+    const normalized = normalizeCollapsedSections(initialCollapsedSections);
+    setCollapsedSections(normalized);
+    writeCollapsedLocalStorage(profile.id, normalized);
+  }, [initialCollapsedSections, profile.id]);
+
+  function persistSectionState(
+    key: TripHomeSectionKey,
+    collapsed: boolean,
+    nextMap: Partial<Record<TripHomeSectionKey, boolean>>
+  ) {
+    writeCollapsedLocalStorage(profile.id, nextMap);
+    void fetch("/api/home/sections", {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ section: key, collapsed }),
+    }).catch(() => {
+      // Giữ trạng thái cục bộ nếu tạm thời mất mạng
+    });
+  }
+
+  function toggleSectionCollapse(key: TripHomeSectionKey) {
+    const nextCollapsed = !collapsedSections[key];
+    const nextMap: Partial<Record<TripHomeSectionKey, boolean>> = {
+      ...collapsedSections,
+    };
+    if (nextCollapsed) {
+      nextMap[key] = true;
+    } else {
+      delete nextMap[key];
+    }
+    setCollapsedSections(nextMap);
+    persistSectionState(key, nextCollapsed, nextMap);
+  }
+
+  function expandSection(key: TripHomeSectionKey) {
+    if (!collapsedSections[key]) return;
+    const nextMap: Partial<Record<TripHomeSectionKey, boolean>> = {
+      ...collapsedSections,
+    };
+    delete nextMap[key];
+    setCollapsedSections(nextMap);
+    persistSectionState(key, false, nextMap);
+  }
+
+  useEffect(() => {
+    setPinnedMap(
+      Object.fromEntries(
+        initialTrips.map((t) => [t.trip.id, t.pinned_at ?? null])
+      )
+    );
+  }, [initialTrips]);
+
+  useEffect(() => {
+    const syncToday = () => setTodayIso(getLocalIsoDate());
+    syncToday();
+    const timer = window.setInterval(syncToday, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const tripsWithPin = useMemo(
+    () =>
+      initialTrips.map((item) => ({
+        ...item,
+        pinned_at:
+          item.trip.id in pinnedMap
+            ? pinnedMap[item.trip.id]
+            : (item.pinned_at ?? null),
+      })),
+    [initialTrips, pinnedMap]
+  );
+
+  const groupedTrips = useMemo(
+    () => groupAndSortTrips(tripsWithPin, todayIso),
+    [tripsWithPin, todayIso]
+  );
+
+  async function handleTogglePin(tripId: string) {
+    const prevPinnedAt = pinnedMap[tripId] ?? null;
+    const nextPinned = !prevPinnedAt;
+    const optimisticAt = nextPinned ? new Date().toISOString() : null;
+
+    setPinnedMap((prev) => ({ ...prev, [tripId]: optimisticAt }));
+    setTogglingPinId(tripId);
+
+    try {
+      const res = await fetch(`/api/trips/${tripId}/pin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pinned: nextPinned }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setPinnedMap((prev) => ({ ...prev, [tripId]: prevPinnedAt }));
+        toast.error(data?.error ?? "Không thể cập nhật ghim Dự án");
+        return;
+      }
+
+      setPinnedMap((prev) => ({
+        ...prev,
+        [tripId]: data?.pinned ? (data.pinned_at ?? optimisticAt) : null,
+      }));
+      toast.success(
+        nextPinned ? "Đã ghim Dự án lên đầu trang!" : "Đã bỏ ghim Dự án"
+      );
+    } catch {
+      setPinnedMap((prev) => ({ ...prev, [tripId]: prevPinnedAt }));
+      toast.error("Lỗi kết nối khi ghim Dự án");
+    } finally {
+      setTogglingPinId((curr) => (curr === tripId ? null : curr));
+    }
+  }
 
   const [openCreate, setOpenCreate] = useState(false);
+  const [fabExpanded, setFabExpanded] = useState(false);
+  const fabRef = useRef<HTMLButtonElement | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!fabExpanded) return;
+
+    const collapseIfOutside = (target: EventTarget | null) => {
+      if (
+        fabRef.current &&
+        target instanceof Node &&
+        fabRef.current.contains(target)
+      ) {
+        return;
+      }
+      setFabExpanded(false);
+    };
+
+    const onPointerDown = (e: PointerEvent) => collapseIfOutside(e.target);
+    const onScroll = () => setFabExpanded(false);
+    const onKeyDown = () => setFabExpanded(false);
+
+    document.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    window.addEventListener("keydown", onKeyDown, true);
+
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [fabExpanded]);
 
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState("tent");
@@ -82,7 +293,7 @@ export function TripsHomeClient({
   async function handleCreateTrip(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) {
-      toast.error("Nhập tên Project du lịch nhé!");
+      toast.error("Nhập tên Dự án du lịch nhé!");
       return;
     }
 
@@ -103,7 +314,7 @@ export function TripsHomeClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error ?? "Không thể tạo Project");
+        toast.error(data.error ?? "Không thể tạo Dự án");
         setSubmitting(false);
         return;
       }
@@ -121,7 +332,7 @@ export function TripsHomeClient({
       router.push(`/trips/${data.id}`);
       router.refresh();
     } catch {
-      toast.error("Lỗi kết nối khi tạo Project");
+      toast.error("Lỗi kết nối khi tạo Dự án");
       setSubmitting(false);
     }
   }
@@ -172,9 +383,6 @@ export function TripsHomeClient({
               <span className="font-pixel text-3xl tracking-wide text-[#f6f1e3] [text-shadow:2px_2px_0_#162920]">
                 TravelDogs
               </span>
-              <span className="hidden sm:inline-block ml-2 border-2 border-[#162920] bg-[#182d24] px-1.5 py-0.5 font-pixel text-sm leading-none text-[#f2c068] align-middle shadow-[2px_2px_0_#162920]">
-                CAMP
-              </span>
             </div>
           </div>
 
@@ -196,7 +404,7 @@ export function TripsHomeClient({
               className="hidden md:inline-flex"
             >
               <Plus className="h-4 w-4" />
-              Project mới
+              Dự án mới
             </Button>
 
             <button
@@ -246,37 +454,37 @@ export function TripsHomeClient({
         </div>
       </header>
 
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        {/* Banner Pixel Art Cắm trại bên hồ + Thống kê nhật ký */}
-        <section className="pt-5 pb-6 space-y-4">
+      <div className="mx-auto max-w-6xl px-3 sm:px-6 lg:px-8">
+        {/* Banner Pixel Art + Thống kê nhật ký */}
+        <section className="pt-3 pb-4 sm:pt-5 sm:pb-6 space-y-3 sm:space-y-4">
           <div className="pixel-panel relative overflow-hidden">
-            <LakesideCampBanner className="border-0 h-40 sm:h-48" />
-            <div className="flex flex-col justify-between gap-3 border-t-[3px] border-[#241d18] bg-[#fffdf7] px-5 py-4 md:flex-row md:items-center">
+            <LakesideCampBanner className="border-0 h-32 sm:h-48" />
+            <div className="flex flex-col justify-between gap-2.5 border-t-[3px] border-[#241d18] bg-[#fffdf7] px-3.5 py-3 sm:gap-3 sm:px-5 sm:py-4 md:flex-row md:items-center">
               <div>
-                <p className="font-pixel text-base uppercase tracking-wider text-[#2f5d73]">
-                  {isAdmin ? "★ Quản trị viên · Xem tất cả chuyến đi" : "★ Nhật ký chuyến đi của bạn"}
+                <p className="font-pixel text-sm sm:text-base uppercase tracking-wider text-[#2f5d73]">
+                  {isAdmin ? "★ Normal Dog · Xem tất cả chuyến đi" : "★ Nhật ký chuyến đi của chó"}
                 </p>
-                <h1 className="font-pixel text-3xl leading-none text-bamboo-950 mt-0.5 sm:text-4xl">
-                  {isAdmin ? "Tất cả Project cắm trại & du lịch" : "Project của bạn & đã tham gia"}
+                <h1 className="font-pixel text-2xl sm:text-4xl leading-none text-bamboo-950 mt-0.5">
+                  {isAdmin ? "Tất cả chuyến đi của chó" : "Dự án của bạn & đã tham gia"}
                 </h1>
               </div>
 
               {initialTrips.length > 0 && (
-                <div className="flex items-center gap-2.5">
-                  <div className="pixel-slot px-3.5 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="pixel-slot px-2.5 py-1.5 sm:px-3.5 sm:py-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-bamboo-600">
-                      Số Project
+                      Số Dự án
                     </p>
-                    <p className="font-pixel text-2xl leading-none tabular-nums text-bamboo-950 mt-0.5">
+                    <p className="font-pixel text-xl sm:text-2xl leading-none tabular-nums text-bamboo-950 mt-0.5">
                       {initialTrips.length} chuyến
                     </p>
                   </div>
                   {totalBudgetAll > 0 && (
-                    <div className="pixel-slot px-3.5 py-2">
+                    <div className="pixel-slot px-2.5 py-1.5 sm:px-3.5 sm:py-2">
                       <p className="text-[10px] font-bold uppercase tracking-wide text-bamboo-600">
                         Tổng quỹ
                       </p>
-                      <p className="font-pixel text-2xl leading-none tabular-nums text-[#2e5b45] mt-0.5">
+                      <p className="font-pixel text-xl sm:text-2xl leading-none tabular-nums text-[#2e5b45] mt-0.5">
                         {formatVnd(totalBudgetAll)}
                       </p>
                     </div>
@@ -284,11 +492,50 @@ export function TripsHomeClient({
                 </div>
               )}
             </div>
+
+            {initialTrips.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-t-2 border-dashed border-bamboo-200 bg-[#f9f4e8] px-3 py-2.5 sm:gap-2 sm:px-5">
+                {groupedTrips.pinned.length > 0 && (
+                  <a
+                    href="#section-pinned"
+                    onClick={() => expandSection("pinned")}
+                    className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#fbf1d6] px-2 py-1 text-[11px] font-extrabold text-[#6b442a] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:text-xs"
+                  >
+                    <Pin className="h-3 w-3 fill-current sm:h-3.5 sm:w-3.5" />
+                    <span>Đã ghim ({groupedTrips.pinned.length})</span>
+                  </a>
+                )}
+                <a
+                  href="#section-ongoing"
+                  onClick={() => expandSection("ongoing")}
+                  className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#e7f1ea] px-2 py-1 text-[11px] font-extrabold text-[#2e5b45] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:text-xs"
+                >
+                  <Play className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                  <span>Đang diễn ra ({groupedTrips.ongoing.length})</span>
+                </a>
+                <a
+                  href="#section-upcoming"
+                  onClick={() => expandSection("upcoming")}
+                  className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#e5f0f4] px-2 py-1 text-[11px] font-extrabold text-[#2f5d73] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:text-xs"
+                >
+                  <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                  <span>Lên lịch ({groupedTrips.upcoming.length})</span>
+                </a>
+                <a
+                  href="#section-completed"
+                  onClick={() => expandSection("completed")}
+                  className="inline-flex shrink-0 items-center gap-1 border-2 border-[#241d18] bg-[#efe7d6] px-2 py-1 text-[11px] font-extrabold text-[#554b41] shadow-[2px_2px_0_#241d18] hover:-translate-y-[1px] transition sm:gap-1.5 sm:px-2.5 sm:text-xs"
+                >
+                  <CheckDouble className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                  <span>Đã hoàn thành ({groupedTrips.completed.length})</span>
+                </a>
+              </div>
+            )}
           </div>
         </section>
 
-        {/* Lưới Project kiểu Thẻ Nhật Ký Pixel */}
-        <section>
+        {/* Các Section Dự án: Đã ghim (nếu có) / Đang diễn ra / Lên lịch / Đã hoàn thành */}
+        <section className="space-y-5 sm:space-y-8">
           {initialTrips.length === 0 ? (
             <div className="pixel-panel p-12 text-center space-y-4">
               <img
@@ -298,10 +545,10 @@ export function TripsHomeClient({
               />
               <div className="space-y-1.5">
                 <p className="font-pixel text-3xl text-bamboo-950">
-                  Chưa có Project du lịch nào
+                  Chưa có Dự án du lịch nào
                 </p>
                 <p className="text-xs text-bamboo-600 max-w-sm mx-auto leading-relaxed">
-                  Tạo Project du lịch đầu tiên để làm Chủ Project, lên lịch trình và mời bạn bè cùng tham gia nhé.
+                  Tạo Dự án du lịch đầu tiên để làm Chủ dự án, lên lịch trình và mời bạn bè cùng tham gia nhé.
                 </p>
               </div>
               <Button
@@ -310,136 +557,316 @@ export function TripsHomeClient({
                 className="mx-auto"
               >
                 <Plus className="h-4 w-4" />
-                Tạo Project đầu tiên
+                Tạo Dự án đầu tiên
               </Button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
-              {initialTrips.map(({ trip, members }, idx) => {
-                const tileStyle =
-                  idx % 3 === 0
-                    ? "bg-sand-soft border-[#233d32] text-[#233d32]"
-                    : idx % 3 === 1
-                      ? "bg-[#e5f0f4] border-[#2f5d73] text-[#2f5d73]"
-                      : "bg-brand-soft border-[#6b442a] text-bamboo-800";
-                const visibleMembers = members.slice(0, 4);
-                const extraCount = Math.max(0, members.length - visibleMembers.length);
-                return (
-                  <Link
-                    key={trip.id}
-                    href={`/trips/${trip.id}`}
-                    className="pixel-panel group flex flex-col justify-between overflow-hidden transition hover:-translate-x-[2px] hover:-translate-y-[2px] hover:shadow-[inset_2px_2px_0_#ffffff,inset_-2px_-2px_0_#dfd4be,6px_6px_0_#241d18]"
+            (
+              [
+                ...(groupedTrips.pinned.length > 0
+                  ? [
+                      {
+                        id: "section-pinned",
+                        key: "pinned" as TripHomeSectionKey,
+                        title: "Đã ghim",
+                        subtitle: "Các Dự án được ưu tiên ghim lên đầu trang",
+                        emptyText: "",
+                        Icon: Pin,
+                        headerBoxClass: "bg-[#fbf1d6] text-[#6b442a]",
+                        countBadgeClass: "bg-[#fbf1d6] text-[#6b442a]",
+                        items: groupedTrips.pinned,
+                      },
+                    ]
+                  : []),
+                {
+                  id: "section-ongoing",
+                  key: "ongoing" as TripHomeSectionKey,
+                  title: "Đang diễn ra",
+                  subtitle: "Các chuyến đi đang trong lịch trình",
+                  emptyText: "Hiện chưa có Dự án nào đang diễn ra.",
+                  Icon: Play,
+                  headerBoxClass: "bg-[#e7f1ea] text-[#2e5b45]",
+                  countBadgeClass: "bg-[#e7f1ea] text-[#2e5b45]",
+                  items: groupedTrips.ongoing,
+                },
+                {
+                  id: "section-upcoming",
+                  key: "upcoming" as TripHomeSectionKey,
+                  title: "Lên lịch",
+                  subtitle: "Dự án sắp khởi hành kèm đồng hồ đếm ngược",
+                  emptyText: "Chưa có Dự án nào đang lên lịch.",
+                  Icon: Clock,
+                  headerBoxClass: "bg-[#e5f0f4] text-[#2f5d73]",
+                  countBadgeClass: "bg-[#e5f0f4] text-[#2f5d73]",
+                  items: groupedTrips.upcoming,
+                },
+                {
+                  id: "section-completed",
+                  key: "completed" as TripHomeSectionKey,
+                  title: "Đã hoàn thành",
+                  subtitle: "Kỷ niệm các chuyến đi đã khép lại",
+                  emptyText: "Chưa có Dự án nào đã hoàn thành.",
+                  Icon: CheckDouble,
+                  headerBoxClass: "bg-[#efe7d6] text-[#554b41]",
+                  countBadgeClass: "bg-[#efe7d6] text-[#554b41]",
+                  items: groupedTrips.completed,
+                },
+              ] as const
+            ).map((sec) => {
+              const SectionIcon = sec.Icon;
+              const isCollapsed = Boolean(collapsedSections[sec.key]);
+              const contentId = `${sec.id}-content`;
+              return (
+                <div key={sec.id} id={sec.id} className="scroll-mt-20 space-y-2.5 sm:space-y-3.5">
+                  <button
+                    type="button"
+                    aria-expanded={!isCollapsed}
+                    aria-controls={contentId}
+                    title={isCollapsed ? `Mở nhóm ${sec.title}` : `Thu gọn nhóm ${sec.title}`}
+                    onClick={() => toggleSectionCollapse(sec.key)}
+                    className="pixel-panel-sm flex w-full min-h-[44px] items-center justify-between gap-2 px-2.5 py-1.5 text-left transition hover:bg-[#faf5ea] active:translate-y-[1px] cursor-pointer select-none sm:gap-3 sm:px-4 sm:py-3"
                   >
-                    {/* Thumbnail Pixel Art theo cài đặt của từng chuyến đi */}
-                    <div className="relative">
-                      <TripPixelThumbnail
-                        thumbnail={trip.thumbnail}
-                        icon={trip.emoji}
-                        index={idx}
-                      />
+                    <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                       <span
-                        className={`absolute -bottom-5 left-4 flex h-11 w-11 items-center justify-center rounded-none border-2 shadow-[3px_3px_0_#241d18] ${tileStyle}`}
+                        className={`flex h-6 w-6 sm:h-9 sm:w-9 shrink-0 items-center justify-center border-2 border-[#241d18] shadow-[1px_1px_0_#241d18] sm:shadow-[2px_2px_0_#241d18] ${sec.headerBoxClass}`}
                       >
-                        <TripIcon icon={trip.emoji} className="h-5 w-5" />
+                        <SectionIcon className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <h2 className="font-pixel text-xl leading-none text-bamboo-950 sm:text-[26px]">
+                          {sec.title}
+                        </h2>
+                        <p className="hidden sm:block text-[11px] font-medium text-bamboo-600 mt-0.5">
+                          {sec.subtitle}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                      <span
+                        className={`border-2 border-[#241d18] px-2 py-0.5 font-pixel text-base leading-none tabular-nums shadow-[1px_1px_0_#241d18] sm:px-2.5 sm:py-1 sm:text-lg sm:shadow-[2px_2px_0_#241d18] ${sec.countBadgeClass}`}
+                      >
+                        {sec.items.length}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center border-2 border-[#241d18] bg-[#f3ede0] text-bamboo-900 shadow-[1px_1px_0_#241d18] sm:shadow-[2px_2px_0_#241d18]"
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight className="h-4 w-4" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" />
+                        )}
                       </span>
                     </div>
+                  </button>
 
-                    <div className="flex flex-1 flex-col justify-between p-4 pt-7">
-                      <div className="space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <h2 className="break-words font-pixel text-[26px] leading-[1.05] text-bamboo-950 group-hover:text-[#b94e2a] transition">
-                            {trip.name}
-                          </h2>
-                          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-none border-2 border-[#241d18] bg-[#f3ede0] text-bamboo-800 group-hover:bg-[#b94e2a] group-hover:text-white transition">
-                            <ArrowUpRight className="h-4 w-4" />
-                          </span>
+                  {!isCollapsed && (
+                    <div id={contentId}>
+                      {sec.items.length === 0 ? (
+                        <div className="hidden sm:block pixel-slot px-4 py-3 text-xs font-medium text-bamboo-600">
+                          {sec.emptyText}
                         </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+                      {sec.items.map(({ trip, members, pinned_at }, idx) => {
+                        const lifecycle = classifyTripStatus(trip, todayIso);
+                        const statusMeta = STATUS_BADGE_META[lifecycle];
+                        const isPinned = Boolean(pinned_at);
+                        const isPinBusy = togglingPinId === trip.id;
+                        const tileStyle =
+                          idx % 3 === 0
+                            ? "bg-sand-soft border-[#233d32] text-[#233d32]"
+                            : idx % 3 === 1
+                              ? "bg-[#e5f0f4] border-[#2f5d73] text-[#2f5d73]"
+                              : "bg-brand-soft border-[#6b442a] text-bamboo-800";
+                        const visibleMembers = members.slice(0, 4);
+                        const extraCount = Math.max(
+                          0,
+                          members.length - visibleMembers.length
+                        );
+                        return (
+                          <div
+                            key={trip.id}
+                            className={`pixel-panel group relative flex flex-col justify-between overflow-hidden transition hover:-translate-x-[2px] hover:-translate-y-[2px] hover:shadow-[inset_2px_2px_0_#ffffff,inset_-2px_-2px_0_#dfd4be,6px_6px_0_#241d18] ${
+                              lifecycle === "completed" && !isPinned ? "opacity-95" : ""
+                            }`}
+                          >
+                            {/* Nút Ghim Dự án lên đầu trang */}
+                            <button
+                              type="button"
+                              disabled={isPinBusy}
+                              onClick={() => void handleTogglePin(trip.id)}
+                              title={isPinned ? "Bỏ ghim Dự án" : "Ghim Dự án lên đầu trang"}
+                              aria-label={isPinned ? `Bỏ ghim ${trip.name}` : `Ghim ${trip.name} lên đầu trang`}
+                              aria-pressed={isPinned}
+                              className={`absolute top-2.5 right-2.5 z-10 flex h-7 w-7 items-center justify-center gap-1 rounded-none border-2 border-[#241d18] text-[10px] font-extrabold shadow-[1px_1px_0_#241d18] transition before:absolute before:-inset-2 before:content-[''] active:translate-y-[1px] cursor-pointer disabled:opacity-60 sm:w-auto sm:px-1.5 ${
+                                isPinned
+                                  ? "bg-[#f2c068] text-[#241d18] hover:bg-[#e5b254]"
+                                  : "bg-[#fffdf7]/95 text-bamboo-800 hover:bg-[#f2c068] hover:text-[#241d18]"
+                              }`}
+                            >
+                              <Pin
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  isPinned ? "fill-current" : ""
+                                }`}
+                              />
+                              <span className="hidden sm:inline">
+                                {isPinned ? "Đã ghim" : "Ghim"}
+                              </span>
+                            </button>
 
-                        {/* Danh sách thành viên tham gia Project */}
-                        <div className="space-y-1.5 min-h-[2.5rem]">
-                          <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-bamboo-600">
-                            <Users className="h-3.5 w-3.5 text-[#2e5b45]" />
-                            <span>Thành viên ({members.length})</span>
-                          </p>
-                          {visibleMembers.length > 0 ? (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {visibleMembers.map((m) => (
+                            <Link
+                              href={`/trips/${trip.id}`}
+                              className="flex flex-1 flex-col justify-between"
+                            >
+                              {/* Thumbnail Pixel Art theo cài đặt của từng chuyến đi */}
+                              <div className="relative">
+                                <TripPixelThumbnail
+                                  thumbnail={trip.thumbnail}
+                                  icon={trip.emoji}
+                                  index={idx}
+                                />
                                 <span
-                                  key={m.id}
-                                  className="inline-flex items-center gap-1.5 border border-[#241d18] bg-[#f3ede0] px-1.5 py-0.5 text-[11px] font-bold text-bamboo-950 shadow-[1px_1px_0_#241d18]"
+                                  className={`absolute -bottom-5 left-4 flex h-11 w-11 items-center justify-center rounded-none border-2 shadow-[3px_3px_0_#241d18] ${tileStyle}`}
                                 >
-                                  <UserDogAvatar
-                                    avatarUrl={
-                                      m.id === profile.id
-                                        ? myAvatarUrl
-                                        : m.avatar_url
-                                    }
-                                    displayName={m.display_name}
-                                    size="xs"
-                                    className="h-5 w-5"
-                                    fallbackClassName="bg-[#233d32] text-[#f2c068]"
-                                  />
-                                  <span className="max-w-[110px] truncate">
-                                    {m.display_name}
-                                  </span>
+                                  <TripIcon icon={trip.emoji} className="h-5 w-5" />
                                 </span>
-                              ))}
-                              {extraCount > 0 && (
-                                <span className="border border-[#241d18] bg-[#e7decb] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums text-bamboo-800">
-                                  +{extraCount}
+                                <span
+                                  className={`absolute -bottom-3 right-3 border-2 border-[#241d18] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider shadow-[2px_2px_0_#241d18] ${statusMeta.badgeClass}`}
+                                >
+                                  {statusMeta.text}
                                 </span>
-                              )}
-                            </div>
-                          ) : (
-                            <p className="text-[11px] text-bamboo-500">
-                              Chưa có thành viên
-                            </p>
-                          )}
-                        </div>
-                      </div>
+                              </div>
 
-                      <div className="mt-4 flex items-center justify-between gap-2 pt-3 border-t-2 border-dashed border-bamboo-200 text-xs tabular-nums">
-                        <span className="inline-flex items-center gap-1.5 text-bamboo-600 font-medium">
-                          <Calendar className="h-3.5 w-3.5 text-[#2f5d73]" />
-                          {formatDateRange(trip.start_date, trip.end_date)}
-                        </span>
-                        {trip.budget_vnd > 0 && (
-                          <span className="inline-flex items-center gap-1 font-bold text-bamboo-800">
-                            <Wallet className="h-3.5 w-3.5" />
-                            {formatVnd(trip.budget_vnd)}
-                          </span>
-                        )}
-                      </div>
+                              <div className="flex flex-1 flex-col justify-between p-4 pt-7">
+                                <div className="space-y-3">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <h3 className="break-words font-pixel text-[26px] leading-[1.05] text-bamboo-950 group-hover:text-[#b94e2a] transition">
+                                      {trip.name}
+                                    </h3>
+                                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-none border-2 border-[#241d18] bg-[#f3ede0] text-bamboo-800 group-hover:bg-[#b94e2a] group-hover:text-white transition">
+                                      <ArrowUpRight className="h-4 w-4" />
+                                    </span>
+                                  </div>
+
+                                  {lifecycle === "upcoming" && (
+                                    <TripCountdownCard
+                                      startDate={trip.start_date}
+                                      onReached={() => setTodayIso(getLocalIsoDate())}
+                                    />
+                                  )}
+
+                                  {/* Danh sách thành viên tham gia Dự án */}
+                                  <div className="space-y-1.5 min-h-[2.5rem]">
+                                    <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-bamboo-600">
+                                      <Users className="h-3.5 w-3.5 text-[#2e5b45]" />
+                                      <span>Thành viên ({members.length})</span>
+                                    </p>
+                                    {visibleMembers.length > 0 ? (
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {visibleMembers.map((m) => (
+                                          <span
+                                            key={m.id}
+                                            className="inline-flex items-center gap-1.5 border border-[#241d18] bg-[#f3ede0] px-1.5 py-0.5 text-[11px] font-bold text-bamboo-950 shadow-[1px_1px_0_#241d18]"
+                                          >
+                                            <UserDogAvatar
+                                              avatarUrl={
+                                                m.id === profile.id
+                                                  ? myAvatarUrl
+                                                  : m.avatar_url
+                                              }
+                                              displayName={m.display_name}
+                                              size="xs"
+                                              className="h-5 w-5"
+                                              fallbackClassName="bg-[#233d32] text-[#f2c068]"
+                                            />
+                                            <span className="max-w-[110px] truncate">
+                                              {m.display_name}
+                                            </span>
+                                          </span>
+                                        ))}
+                                        {extraCount > 0 && (
+                                          <span className="border border-[#241d18] bg-[#e7decb] px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums text-bamboo-800">
+                                            +{extraCount}
+                                          </span>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <p className="text-[11px] text-bamboo-500">
+                                        Chưa có thành viên
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="mt-4 flex items-center justify-between gap-2 pt-3 border-t-2 border-dashed border-bamboo-200 text-xs tabular-nums">
+                                  <span className="inline-flex items-center gap-1.5 text-bamboo-600 font-medium">
+                                    <Calendar className="h-3.5 w-3.5 text-[#2f5d73]" />
+                                    {formatDateRange(trip.start_date, trip.end_date)}
+                                  </span>
+                                  {trip.budget_vnd > 0 && (
+                                    <span className="inline-flex items-center gap-1 font-bold text-bamboo-800">
+                                      <Wallet className="h-3.5 w-3.5" />
+                                      {formatVnd(trip.budget_vnd)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </Link>
+                          </div>
+                        );
+                      })}
+                        </div>
+                      )}
                     </div>
-                  </Link>
-                );
-              })}
-            </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </section>
       </div>
 
-      {/* Nút tạo Project nổi trên mobile cho mọi tài khoản */}
-      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-2xl px-4 pb-safe pointer-events-none md:hidden">
-        <div className="flex justify-end pb-3">
-          <Button
-            size="lg"
-            variant="campfire"
-            onClick={() => setOpenCreate(true)}
-            className="pointer-events-auto px-5"
+      {/* Nút tạo Dự án dính viền phải trên mobile: chạm lần 1 mở rộng hiện chữ, chạm lần 2 mở form, thao tác khác tự thu gọn */}
+      <div className="fixed right-0 bottom-5 z-30 pb-safe pointer-events-none md:hidden">
+        <button
+          ref={fabRef}
+          type="button"
+          aria-expanded={fabExpanded}
+          aria-label={fabExpanded ? "Tạo Dự án mới" : "Mở nút Dự án mới"}
+          onClick={() => {
+            if (!fabExpanded) {
+              setFabExpanded(true);
+              return;
+            }
+            setFabExpanded(false);
+            setOpenCreate(true);
+          }}
+          className={`pointer-events-auto flex min-h-[48px] items-center rounded-none border-2 border-r-0 border-[#241d18] bg-[#b94e2a] text-[#fffdf7] font-bold text-sm tracking-[-0.01em] shadow-[inset_2px_2px_0_#dd724d,inset_0_-2px_0_#7d3117,-3px_3px_0_#241d18,0_3px_0_#241d18] hover:bg-[#9e3f20] active:translate-y-[2px] active:shadow-[inset_2px_2px_0_#7d3117] transition-all duration-200 ease-out select-none cursor-pointer ${
+            fabExpanded ? "pl-3.5 pr-4" : "px-3.5"
+          }`}
+        >
+          <Plus className="h-5 w-5 shrink-0" />
+          <span
+            className={`grid overflow-hidden transition-[grid-template-columns,opacity,margin] duration-200 ease-out ${
+              fabExpanded
+                ? "ml-2 grid-cols-[1fr] opacity-100"
+                : "ml-0 grid-cols-[0fr] opacity-0"
+            }`}
           >
-            <Plus className="h-5 w-5" />
-            Project mới
-          </Button>
-        </div>
+            <span className="min-w-0 overflow-hidden whitespace-nowrap">
+              Dự án mới
+            </span>
+          </span>
+        </button>
       </div>
 
-      {/* Bottom Sheet / Modal tạo Project du lịch */}
+      {/* Bottom Sheet / Modal tạo Dự án du lịch */}
       <BottomSheet
         open={openCreate}
         onOpenChange={setOpenCreate}
-        title="Tạo Project du lịch mới"
-        description="Bạn sẽ trở thành Chủ Project và có thể mời, phân quyền hoặc gỡ bất kỳ thành viên nào trong nhóm."
+        title="Tạo Dự án du lịch mới"
+        description="Bạn sẽ trở thành Chủ dự án và có thể mời, phân quyền hoặc gỡ bất kỳ thành viên nào trong nhóm."
       >
         <form onSubmit={handleCreateTrip} className="space-y-4">
           <div className="space-y-1.5">
@@ -467,14 +894,14 @@ export function TripsHomeClient({
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-bamboo-600">
-              Chọn Thumbnail động cho Project
+              Chọn Thumbnail động cho Dự án
             </label>
             <TripThumbnailPicker value={thumbnail} onChange={setThumbnail} />
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-bamboo-950">
-              Tên Project du lịch *
+              Tên Dự án du lịch *
             </label>
             <input
               type="text"
@@ -557,7 +984,7 @@ export function TripsHomeClient({
             {submitting ? (
               <Loader2 className="h-5 w-5 animate-spin" />
             ) : (
-              "Tạo Project"
+              "Tạo Dự án"
             )}
           </Button>
         </form>

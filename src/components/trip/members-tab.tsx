@@ -82,8 +82,10 @@ export function MembersTab({
   const [pickRole, setPickRole] = useState<"editor" | "viewer">("editor");
   const [assigning, setAssigning] = useState(false);
 
-  // Edit trip settings (tên, ngân sách, biểu tượng & thumbnail nền)
+  // Edit trip settings (tên, ngày đi/về, ngân sách, biểu tượng & thumbnail nền)
   const [editName, setEditName] = useState(trip.name);
+  const [editStartDate, setEditStartDate] = useState(trip.start_date ?? "");
+  const [editEndDate, setEditEndDate] = useState(trip.end_date ?? "");
   const [editBudget, setEditBudget] = useState(trip.budget_vnd);
   const [editEmoji, setEditEmoji] = useState(trip.emoji || "tent");
   const [editThumbnail, setEditThumbnail] = useState<CampSceneId>(
@@ -100,10 +102,19 @@ export function MembersTab({
 
   useEffect(() => {
     setEditName(trip.name);
+    setEditStartDate(trip.start_date ?? "");
+    setEditEndDate(trip.end_date ?? "");
     setEditBudget(trip.budget_vnd);
     setEditEmoji(trip.emoji || "tent");
     setEditThumbnail(resolveTripScene(trip.thumbnail, trip.emoji).id);
-  }, [trip.name, trip.budget_vnd, trip.emoji, trip.thumbnail]);
+  }, [
+    trip.name,
+    trip.start_date,
+    trip.end_date,
+    trip.budget_vnd,
+    trip.emoji,
+    trip.thumbnail,
+  ]);
 
   async function fetchInvites() {
     if (myRole === "viewer") return;
@@ -154,7 +165,7 @@ export function MembersTab({
         toast.error(data.error ?? "Không thể gán tài khoản");
         return;
       }
-      toast.success("Đã thêm tài khoản vào Project!");
+      toast.success("Đã thêm tài khoản vào Dự án!");
       setPickUserId("");
       await onRefresh();
       await fetchAvailableUsers();
@@ -214,7 +225,7 @@ export function MembersTab({
       try {
         await navigator.share({
           title: `Mời tham gia ${trip.name} trên TravelDogs`,
-          text: `Vào cùng lên lịch trình & chia chi phí cho Project "${trip.name}" nhé!`,
+          text: `Vào cùng lên lịch trình & chia chi phí cho Dự án "${trip.name}" nhé!`,
           url,
         });
         return;
@@ -238,7 +249,7 @@ export function MembersTab({
     }
     toast.success(
       role === "owner"
-        ? "Đã chuyển quyền Chủ Project!"
+        ? "Đã chuyển quyền Chủ dự án!"
         : "Đã cập nhật quyền thành viên"
     );
     await onRefresh();
@@ -253,9 +264,9 @@ export function MembersTab({
       toast.error("Thao tác thất bại");
       return;
     }
-    toast.success(isSelf ? "Đã rời Project" : "Đã thu hồi quyền truy cập Project");
+    toast.success(isSelf ? "Đã rời Dự án" : "Đã thu hồi quyền truy cập Dự án");
     if (isSelf) {
-      startNavigationLoading("Đang về trại chính...");
+      startNavigationLoading("Đang về trang chủ...");
       router.replace("/");
       router.refresh();
     } else {
@@ -274,18 +285,20 @@ export function MembersTab({
           name: editName.trim(),
           emoji: editEmoji,
           thumbnail: editThumbnail,
+          start_date: editStartDate || null,
+          end_date: editEndDate || null,
           budget_vnd: editBudget,
         }),
       });
       if (!res.ok) {
-        toast.error("Không thể cập nhật thông tin Project");
+        toast.error("Không thể cập nhật thông tin Dự án");
         return;
       }
       setProjectBackdropScene(editThumbnail);
       const savedScene = resolveTripScene(editThumbnail, editEmoji);
       showAchievementToast({
         heading: "Đã đạt thành tựu!",
-        title: "Cập nhật Project thành công",
+        title: "Cập nhật Dự án thành công",
         subtitle: `${editName.trim() || trip.name} · Nền ${savedScene.label}`,
         thumbnailSrc: savedScene.image,
       });
@@ -300,11 +313,11 @@ export function MembersTab({
       setDeletingTrip(true);
       const res = await fetch(`/api/trips/${trip.id}`, { method: "DELETE" });
       if (!res.ok) {
-        toast.error("Không thể xóa Project");
+        toast.error("Không thể xóa Dự án");
         return;
       }
-      toast.success("Đã xóa Project");
-      startNavigationLoading("Đang về trại chính...");
+      toast.success("Đã xóa Dự án");
+      startNavigationLoading("Đang về trang chủ...");
       router.replace("/");
       router.refresh();
     } finally {
@@ -314,8 +327,8 @@ export function MembersTab({
 
   function handleDeleteTrip() {
     setConfirmState({
-      title: "Xác nhận xóa vĩnh viễn Project?",
-      description: `Xóa vĩnh viễn Project "${trip.name}" cùng toàn bộ lịch trình, địa điểm, quỹ chi tiêu và hóa đơn?\nThao tác này không thể hoàn tác.`,
+      title: "Xác nhận xóa vĩnh viễn Dự án?",
+      description: `Xóa vĩnh viễn Dự án "${trip.name}" cùng toàn bộ lịch trình, địa điểm, quỹ chi tiêu và hóa đơn?\nThao tác này không thể hoàn tác.`,
       confirmLabel: "Xóa vĩnh viễn",
       onConfirm: executeDeleteTrip,
     });
@@ -360,7 +373,7 @@ export function MembersTab({
                       ...unassignedUsers.map((u) => ({
                         value: u.id,
                         label: `${u.display_name} (@${u.username})${
-                          u.system_role === "admin" ? " · Admin" : ""
+                          u.system_role === "admin" ? " · Normal Dog" : ""
                         }`,
                       })),
                     ]}
@@ -369,7 +382,7 @@ export function MembersTab({
                     <div className="flex-1 min-w-0">
                       <PixelSelect
                         size="sm"
-                        ariaLabel="Chọn quyền Project"
+                        ariaLabel="Chọn quyền Dự án"
                         value={pickRole}
                         onValueChange={(val) =>
                           setPickRole(val as "editor" | "viewer")
@@ -391,7 +404,7 @@ export function MembersTab({
                 </form>
               ) : (
                 <p className="text-xs text-amber-900">
-                  Mọi tài khoản hiện có đều đã trong Project này.
+                  Mọi tài khoản hiện có đều đã trong Dự án này.
                   {isAdmin && (
                     <>
                       {" "}
@@ -417,7 +430,7 @@ export function MembersTab({
               </div>
               <p className="text-xs text-bamboo-600 leading-relaxed">
                 Người nhận link tự tạo tên đăng nhập & mật khẩu cục bộ — và chỉ
-                được quyền truy cập đúng Project này.
+                được quyền truy cập đúng Dự án này.
               </p>
 
               <div className="flex gap-2">
@@ -491,11 +504,11 @@ export function MembersTab({
           {isAdmin && !isMember && (
             <div className="pixel-panel bg-[#e5f0f4] p-3.5 text-xs text-[#241d18]">
               <p className="font-bold text-[#2f5d73]">
-                Chế độ xem toàn hệ thống (Admin)
+                Chế độ xem toàn hệ thống (Normal Dog)
               </p>
               <p className="mt-0.5 text-bamboo-700 leading-relaxed">
-                Bạn chưa tham gia Project này nên hiện đang xem ở chế độ{" "}
-                <strong>Chỉ xem</strong>. Chủ Project có thể thêm bạn vào nhóm nếu
+                Bạn chưa tham gia Dự án này nên hiện đang xem ở chế độ{" "}
+                <strong>Chỉ xem</strong>. Chủ dự án có thể thêm bạn vào nhóm nếu
                 muốn bạn cùng chỉnh sửa.
               </p>
             </div>
@@ -508,7 +521,7 @@ export function MembersTab({
               </h2>
               <Badge className="bg-bamboo-100 text-bamboo-800 border-[#241d18]">
                 <Shield className="h-3 w-3" />
-                Project Isolation
+                Riêng tư từng Dự án
               </Badge>
             </div>
 
@@ -550,12 +563,12 @@ export function MembersTab({
                         </p>
                         {isTripOwner && (
                           <Badge className="bg-[#f2c068] text-[#241d18] border-[#241d18] text-[10px] font-extrabold px-1.5 py-0">
-                            ★ Chủ Project
+                            ★ Chủ dự án
                           </Badge>
                         )}
                         {isSystemAdmin && (
                           <Badge className="bg-sand-soft text-[#2e5b45] border-[#241d18] text-[10px] px-1.5 py-0">
-                            Admin
+                            Normal Dog
                           </Badge>
                         )}
                       </div>
@@ -576,8 +589,8 @@ export function MembersTab({
                             const nextRole = val as TripRole;
                             if (nextRole === "owner") {
                               setConfirmState({
-                                title: "Chuyển quyền Chủ Project?",
-                                description: `Mỗi Project chỉ có 1 Chủ Project duy nhất.\nChuyển quyền Chủ Project "${trip.name}" cho ${m.profile?.display_name ?? "thành viên"} (@${m.profile?.username ?? ""})?\nSau khi chuyển, bạn sẽ trở thành Cộng tác viên.`,
+                                title: "Chuyển quyền Chủ dự án?",
+                                description: `Mỗi Dự án chỉ có 1 Chủ dự án duy nhất.\nChuyển quyền Chủ dự án "${trip.name}" cho ${m.profile?.display_name ?? "thành viên"} (@${m.profile?.username ?? ""})?\nSau khi chuyển, bạn sẽ trở thành Cộng tác viên.`,
                                 confirmLabel: "Chuyển quyền Chủ",
                                 onConfirm: () =>
                                   handleChangeRole(m.user_id, "owner"),
@@ -596,8 +609,8 @@ export function MembersTab({
                           type="button"
                           onClick={() =>
                             setConfirmState({
-                              title: "Gỡ thành viên khỏi Project?",
-                              description: `Gỡ ${m.profile?.display_name ?? "thành viên"} (@${m.profile?.username ?? ""}) khỏi Project "${trip.name}"?`,
+                              title: "Gỡ thành viên khỏi Dự án?",
+                              description: `Gỡ ${m.profile?.display_name ?? "thành viên"} (@${m.profile?.username ?? ""}) khỏi Dự án "${trip.name}"?`,
                               confirmLabel: "Gỡ khỏi nhóm",
                               onConfirm: () => handleRemoveMember(m.user_id, false),
                             })
@@ -620,9 +633,9 @@ export function MembersTab({
                             type="button"
                             onClick={() =>
                               setConfirmState({
-                                title: "Rời khỏi Project?",
-                                description: `Bạn sẽ rời khỏi Project "${trip.name}" và cần được mời lại nếu muốn truy cập sau.`,
-                                confirmLabel: "Rời Project",
+                                title: "Rời khỏi Dự án?",
+                                description: `Bạn sẽ rời khỏi Dự án "${trip.name}" và cần được mời lại nếu muốn truy cập sau.`,
+                                confirmLabel: "Rời Dự án",
                                 onConfirm: () => handleRemoveMember(m.user_id, true),
                               })
                             }
@@ -646,16 +659,16 @@ export function MembersTab({
             >
               <div>
                 <h2 className="font-pixel text-2xl leading-none text-bamboo-950">
-                  Cài đặt Project
+                  Cài đặt Dự án
                 </h2>
                 <p className="text-[11px] text-bamboo-600 mt-1">
-                  Thumbnail được chọn cũng sẽ làm hình nền mờ khi mở Project này.
+                  Thumbnail được chọn cũng sẽ làm hình nền mờ khi mở Dự án này.
                 </p>
               </div>
 
               <div>
                 <label className="text-xs font-semibold text-bamboo-600 block mb-1.5">
-                  Thumbnail &amp; Hình nền Project
+                  Thumbnail &amp; Hình nền Dự án
                 </label>
                 <TripThumbnailPicker
                   value={editThumbnail}
@@ -669,7 +682,7 @@ export function MembersTab({
 
               <div>
                 <label className="text-xs font-semibold text-bamboo-600 block mb-1.5">
-                  Biểu tượng Project
+                  Biểu tượng Dự án
                 </label>
                 <div className="flex gap-2 overflow-x-auto no-scrollbar py-0.5">
                   {TRIP_ICON_CHOICES.map((choice) => (
@@ -692,7 +705,7 @@ export function MembersTab({
 
               <div>
                 <label className="text-xs font-semibold text-bamboo-600">
-                  Tên Project
+                  Tên Dự án
                 </label>
                 <input
                   type="text"
@@ -700,6 +713,31 @@ export function MembersTab({
                   onChange={(e) => setEditName(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-bamboo-200 bg-white px-3.5 py-2.5 text-sm text-bamboo-950"
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-bamboo-600">
+                    Ngày đi
+                  </label>
+                  <input
+                    type="date"
+                    value={editStartDate}
+                    onChange={(e) => setEditStartDate(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-bamboo-200 bg-white px-3 py-2.5 text-sm text-bamboo-950"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-bamboo-600">
+                    Ngày về
+                  </label>
+                  <input
+                    type="date"
+                    value={editEndDate}
+                    min={editStartDate || undefined}
+                    onChange={(e) => setEditEndDate(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-bamboo-200 bg-white px-3 py-2.5 text-sm text-bamboo-950"
+                  />
+                </div>
               </div>
               <div>
                 <label className="text-xs font-semibold text-bamboo-600">
@@ -732,7 +770,7 @@ export function MembersTab({
               disabled={deletingTrip}
             >
               <Trash2 className="h-4 w-4" />
-              Xóa vĩnh viễn Project này
+              Xóa vĩnh viễn Dự án này
             </Button>
           )}
         </div>
@@ -743,7 +781,7 @@ export function MembersTab({
         open={Boolean(generatedUrl)}
         onOpenChange={(open) => !open && setGeneratedUrl(null)}
         title="Quét mã QR hoặc gửi link mời"
-        description="Người dùng mở link sẽ tự tạo tài khoản cục bộ chỉ vào được Project này."
+        description="Người dùng mở link sẽ tự tạo tài khoản cục bộ chỉ vào được Dự án này."
       >
         {generatedUrl && (
           <div className="space-y-4 text-center">

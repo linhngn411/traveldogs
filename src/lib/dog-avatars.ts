@@ -25,7 +25,7 @@ export const DOG_AVATARS: DogAvatarItem[] = [
   },
   {
     id: "mascot-brown-collie",
-    label: "Collie Nâu Cắm Trại",
+    label: "Collie Nâu Du Lịch",
     url: "/assets/pixel/avatars/dogs/mascot-brown-collie.png",
     group: "mascot",
   },
@@ -577,7 +577,7 @@ export const DOG_AVATARS: DogAvatarItem[] = [
   },
   {
     id: "gif-camp-night-wolf",
-    label: "Sói Đêm Cắm Trại",
+    label: "Sói Đêm Đầy Sao",
     url: "/assets/pixel/avatars/dogs/gif-camp-night-wolf.gif",
     group: "animated",
     animated: true,
@@ -856,7 +856,7 @@ export const DOG_AVATARS: DogAvatarItem[] = [
   },
   {
     id: "rpg-dog-corgi-camper",
-    label: "Corgi Cắm Trại",
+    label: "Corgi Du Lịch",
     url: "/assets/pixel/avatars/dogs/rpg-dog-corgi-camper.png",
     group: "rpg",
   },
@@ -1126,7 +1126,7 @@ export const DOG_AVATARS: DogAvatarItem[] = [
   },
   {
     id: "rpg-dog-labrador-campfire",
-    label: "Labrador Lửa Trại",
+    label: "Labrador Ánh Lửa",
     url: "/assets/pixel/avatars/dogs/rpg-dog-labrador-campfire.png",
     group: "rpg",
   },
@@ -1228,7 +1228,7 @@ export const DOG_AVATARS: DogAvatarItem[] = [
   },
   {
     id: "oga-sitting-wolf",
-    label: "Sói Ngồi Gác Trại",
+    label: "Sói Ngồi Canh Gác",
     url: "/assets/pixel/avatars/dogs/oga-sitting-wolf.png",
     group: "rpg",
   },

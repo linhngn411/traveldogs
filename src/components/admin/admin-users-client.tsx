@@ -177,8 +177,8 @@ export function AdminUsersClient({
       setNewAssignments({});
       toast.success(
         newSystemRole === "admin"
-          ? "Đã tạo tài khoản Admin mới!"
-          : "Đã tạo tài khoản & cấp quyền Project!"
+          ? "Đã tạo tài khoản Normal Dog mới!"
+          : "Đã tạo tài khoản & cấp quyền Dự án!"
       );
       await refreshData();
     } finally {
@@ -241,7 +241,7 @@ export function AdminUsersClient({
           variant: "goal",
         });
       } else {
-        toast.success("Đã cập nhật tài khoản & quyền Project!");
+        toast.success("Đã cập nhật tài khoản & quyền Dự án!");
       }
       setEditingUser(null);
       await refreshData();
@@ -280,8 +280,8 @@ export function AdminUsersClient({
     if (!createdCreds) return;
     const roleLabel =
       createdCreds.systemRole === "admin"
-        ? "Quản trị viên (Admin)"
-        : "Thành viên / Cộng tác";
+        ? "Normal Dog"
+        : "Not A Dog";
     const text = `Tài khoản TravelDogs của ${createdCreds.displayName}:\n- Vai trò: ${roleLabel}\n- Tên đăng nhập: ${createdCreds.username}\n- Mật khẩu: ${createdCreds.password}`;
     try {
       await navigator.clipboard.writeText(text);
@@ -314,7 +314,7 @@ export function AdminUsersClient({
                 </h1>
               </div>
               <p className="text-[11px] leading-snug text-[#b7cfc2] mt-0.5">
-                Mỗi tài khoản chỉ truy cập đúng Project du lịch được cấp phép
+                Mỗi tài khoản chỉ truy cập đúng Dự án du lịch được cấp phép
               </p>
             </div>
           </div>
@@ -337,7 +337,7 @@ export function AdminUsersClient({
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
           <div className="pixel-panel-sm flex flex-col justify-between p-2.5 sm:p-3.5">
             <p className="text-[11px] font-bold leading-tight text-bamboo-600">
-              Quản trị (Admin)
+              Normal Dog
             </p>
             <p className="font-pixel text-3xl leading-none text-[#2e5b45] mt-1.5 tabular-nums">
               {adminUsersCount}
@@ -345,7 +345,7 @@ export function AdminUsersClient({
           </div>
           <div className="pixel-panel-sm flex flex-col justify-between p-2.5 sm:p-3.5">
             <p className="text-[11px] font-bold leading-tight text-bamboo-600">
-              Thành viên
+              Not A Dog
             </p>
             <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1.5 tabular-nums">
               {normalUsersCount}
@@ -353,7 +353,7 @@ export function AdminUsersClient({
           </div>
           <div className="pixel-panel-sm flex flex-col justify-between p-2.5 sm:p-3.5">
             <p className="text-[11px] font-bold leading-tight text-bamboo-600">
-              Project du lịch
+              Dự án du lịch
             </p>
             <p className="font-pixel text-3xl leading-none text-bamboo-950 mt-1.5 tabular-nums">
               {trips.length}
@@ -408,7 +408,7 @@ export function AdminUsersClient({
                           </p>
                           {isAdmin && (
                             <Badge className="bg-sand-soft text-[#2e5b45] border-[#241d18]">
-                              Admin
+                              Normal Dog
                             </Badge>
                           )}
                           {isSelf && (
@@ -478,13 +478,13 @@ export function AdminUsersClient({
                     {isAdmin && (
                       <p className="text-[11px] font-semibold text-[#2e5b45]">
                         Quản trị tài khoản &amp; có thể xem tất cả{" "}
-                        <strong>{trips.length}</strong> Project trong hệ thống.
+                        <strong>{trips.length}</strong> Dự án trong hệ thống.
                       </p>
                     )}
                     {u.projects.length === 0 ? (
                       !isAdmin && (
                         <p className="text-xs italic text-amber-800">
-                          Chưa tham gia Project nào (có thể tự tạo Project mới hoặc chờ Chủ Project mời).
+                          Chưa tham gia Dự án nào (có thể tự tạo Dự án mới hoặc chờ Chủ dự án mời).
                         </p>
                       )
                     ) : (
@@ -520,7 +520,7 @@ export function AdminUsersClient({
       <BottomSheet
         open={openCreate}
         onOpenChange={setOpenCreate}
-        title="Tạo tài khoản & Cấp quyền Project"
+        title="Tạo tài khoản & Cấp quyền Dự án"
         description="Không cần email/Google — chỉ cần tên đăng nhập & mật khẩu."
       >
         <form onSubmit={handleCreateUser} className="space-y-4">
@@ -584,10 +584,10 @@ export function AdminUsersClient({
                 )}
               >
                 <span className="text-xs font-extrabold text-bamboo-950">
-                  Tài khoản thường (User)
+                  Not A Dog
                 </span>
                 <span className="text-[11px] text-bamboo-600 leading-snug">
-                  Tự tạo &amp; làm chủ Project; chỉ xem Project đã tham gia
+                  Tự tạo &amp; làm chủ Dự án; chỉ xem Dự án đã tham gia
                 </span>
               </button>
 
@@ -603,10 +603,10 @@ export function AdminUsersClient({
               >
                 <span className="flex items-center gap-1 text-xs font-extrabold text-[#2e5b45]">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                  Quản trị viên (Admin)
+                  Normal Dog
                 </span>
                 <span className="text-[11px] text-bamboo-600 leading-snug">
-                  Quản lý tài khoản &amp; xem được tất cả Project
+                  Quản lý tài khoản &amp; xem được tất cả Dự án
                 </span>
               </button>
             </div>
@@ -627,23 +627,23 @@ export function AdminUsersClient({
             <div className="border-2 border-[#241d18] bg-[#e7f1ea] p-3 text-xs text-[#233d32] shadow-[2px_2px_0_#241d18]">
               <p className="font-bold flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-[#2e5b45] shrink-0" />
-                Quyền của Admin hệ thống
+                Quyền của Normal Dog hệ thống
               </p>
               <p className="mt-1 text-bamboo-700 leading-relaxed">
                 Được quản lý tài khoản và <strong>xem</strong> tất cả{" "}
-                <strong>{trips.length}</strong> Project. Quyền chỉnh sửa / làm chủ
-                trong từng Project vẫn do Chủ Project quyết định (hoặc chọn sẵn bên dưới).
+                <strong>{trips.length}</strong> Dự án. Quyền chỉnh sửa / làm chủ
+                trong từng Dự án vẫn do Chủ dự án quyết định (hoặc chọn sẵn bên dưới).
               </p>
             </div>
           )}
 
           <div className="space-y-2">
             <label className="text-xs font-semibold text-bamboo-600">
-              Tham gia sẵn các Project du lịch (tùy chọn):
+              Tham gia sẵn các Dự án du lịch (tùy chọn):
             </label>
             {trips.length === 0 ? (
               <p className="text-xs text-bamboo-600">
-                Chưa có Project nào. Tài khoản vẫn có thể tự tạo Project mới sau khi đăng nhập.
+                Chưa có Dự án nào. Tài khoản vẫn có thể tự tạo Dự án mới sau khi đăng nhập.
               </p>
             ) : (
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
@@ -697,7 +697,7 @@ export function AdminUsersClient({
                           options={[
                             { value: "editor", label: "Cộng tác" },
                             { value: "viewer", label: "Chỉ xem" },
-                            { value: "owner", label: "Chủ Project" },
+                            { value: "owner", label: "Chủ dự án" },
                           ]}
                         />
                       )}
@@ -712,7 +712,7 @@ export function AdminUsersClient({
             {creating ? (
               <Loader2 className="h-5 w-5 animate-spin" />
             ) : newSystemRole === "admin" ? (
-              "Tạo tài khoản Admin"
+              "Tạo tài khoản Normal Dog"
             ) : (
               "Tạo tài khoản"
             )}
@@ -765,7 +765,7 @@ export function AdminUsersClient({
               </label>
               {editingUser.id === currentUserId ? (
                 <div className="border-2 border-[#241d18] bg-[#e7f1ea] px-3 py-2 text-xs text-[#233d32]">
-                  <strong>Quản trị viên (Admin)</strong> — bạn không thể tự hạ quyền tài khoản đang đăng nhập.
+                  <strong>Normal Dog</strong> — bạn không thể tự hạ quyền tài khoản đang đăng nhập.
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
@@ -779,7 +779,7 @@ export function AdminUsersClient({
                         : "border-[#cfc2a8] bg-[#fffdf7] text-bamboo-600 hover:border-[#241d18]"
                     )}
                   >
-                    Thành viên / Cộng tác
+                    Not A Dog
                   </button>
                   <button
                     type="button"
@@ -792,7 +792,7 @@ export function AdminUsersClient({
                     )}
                   >
                     <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                    Quản trị viên (Admin)
+                    Normal Dog
                   </button>
                 </div>
               )}
@@ -811,13 +811,13 @@ export function AdminUsersClient({
 
             {editSystemRole === "admin" && (
               <div className="border-2 border-[#241d18] bg-[#e7f1ea] p-3 text-xs text-[#233d32]">
-                Admin luôn có thể <strong>xem</strong> mọi Project. Tích chọn bên dưới nếu muốn tài khoản này tham gia trực tiếp (chỉnh sửa / chia tiền / làm chủ) trong Project cụ thể.
+                Normal Dog luôn có thể <strong>xem</strong> mọi Dự án. Tích chọn bên dưới nếu muốn tài khoản này tham gia trực tiếp (chỉnh sửa / chia tiền / làm chủ) trong Dự án cụ thể.
               </div>
             )}
 
             <div className="space-y-2">
               <label className="text-xs font-semibold text-bamboo-600">
-                Vai trò tham gia theo từng Project du lịch:
+                Vai trò tham gia theo từng Dự án du lịch:
               </label>
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                 {trips.map((t) => {
@@ -870,7 +870,7 @@ export function AdminUsersClient({
                           options={[
                             { value: "editor", label: "Cộng tác" },
                             { value: "viewer", label: "Chỉ xem" },
-                            { value: "owner", label: "Chủ Project" },
+                            { value: "owner", label: "Chủ dự án" },
                           ]}
                         />
                       )}
@@ -910,8 +910,8 @@ export function AdminUsersClient({
                 <span className="text-bamboo-600">Loại tài khoản:</span>{" "}
                 <strong className={createdCreds.systemRole === "admin" ? "text-[#2e5b45]" : ""}>
                   {createdCreds.systemRole === "admin"
-                    ? "Quản trị viên (Admin)"
-                    : "Thành viên / Cộng tác"}
+                    ? "Normal Dog"
+                    : "Not A Dog"}
                 </strong>
               </p>
               <p>
@@ -957,7 +957,7 @@ export function AdminUsersClient({
         title="Xác nhận xóa tài khoản?"
         description={
           confirmDeleteUser
-            ? `Xóa tài khoản @${confirmDeleteUser.username} (${confirmDeleteUser.display_name})?\nTài khoản sẽ mất quyền truy cập mọi Project và không thể hoàn tác.`
+            ? `Xóa tài khoản @${confirmDeleteUser.username} (${confirmDeleteUser.display_name})?\nTài khoản sẽ mất quyền truy cập mọi Dự án và không thể hoàn tác.`
             : ""
         }
         confirmLabel="Xóa tài khoản"

@@ -135,7 +135,7 @@ export async function requireAdmin() {
   }
   if (user.system_role !== "admin") {
     return {
-      error: "Chỉ tài khoản Admin mới có quyền thực hiện thao tác này",
+      error: "Chỉ tài khoản Normal Dog mới có quyền thực hiện thao tác này",
       status: 403 as const,
       user,
     };
@@ -172,7 +172,7 @@ export async function requireTripRole(
 
   if (!tripExists) {
     return {
-      error: "Không tìm thấy Project du lịch",
+      error: "Không tìm thấy Dự án du lịch",
       status: 404 as const,
       user,
       role: null,
@@ -190,8 +190,8 @@ export async function requireTripRole(
       return {
         error:
           role === "viewer"
-            ? "Bạn chỉ có quyền xem trong Project này"
-            : "Chỉ Chủ Project mới có quyền thực hiện thao tác này",
+            ? "Bạn chỉ có quyền xem trong Dự án này"
+            : "Chỉ Chủ dự án mới có quyền thực hiện thao tác này",
         status: 403 as const,
         user,
         role,
@@ -205,7 +205,7 @@ export async function requireTripRole(
     if (!allowedRoles.includes(viewOnlyRole)) {
       return {
         error:
-          "Bạn chưa tham gia Project này nên chỉ có quyền xem (Chủ Project cần thêm bạn vào nhóm để chỉnh sửa)",
+          "Bạn chưa tham gia Dự án này nên chỉ có quyền xem (Chủ dự án cần thêm bạn vào nhóm để chỉnh sửa)",
         status: 403 as const,
         user,
         role: viewOnlyRole,
@@ -215,7 +215,7 @@ export async function requireTripRole(
   }
 
   return {
-    error: "Tài khoản của bạn chưa được cấp quyền truy cập Project này",
+    error: "Tài khoản của bạn chưa được cấp quyền truy cập Dự án này",
     status: 403 as const,
     user,
     role: null,
@@ -269,7 +269,13 @@ export async function loadTripWorkspaceData(
       [tripId]
     ),
     db.queryAll<Record<string, unknown>>(
-      "SELECT * FROM itinerary_items WHERE trip_id = ? ORDER BY sort_order ASC",
+      `SELECT item.* FROM itinerary_items item
+       JOIN trip_days day ON day.id = item.day_id
+       WHERE item.trip_id = ?
+       ORDER BY day.day_index,
+                CASE WHEN day.custom_item_order = 0 THEN NULLIF(item.start_time, '') IS NULL END,
+                CASE WHEN day.custom_item_order = 0 THEN item.start_time END,
+                item.sort_order, item.rowid`,
       [tripId]
     ),
     db.queryAll<SavedPlace>(
