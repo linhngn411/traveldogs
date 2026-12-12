@@ -18,7 +18,7 @@ export async function GET(
   const workspace = await loadTripWorkspaceData(tripId, auth.user, auth.role);
   if (!workspace) {
     return NextResponse.json(
-      { error: "Không tìm thấy Project du lịch" },
+      { error: "Không tìm thấy Dự án du lịch" },
       { status: 404 }
     );
   }
@@ -55,7 +55,7 @@ export async function PATCH(
   );
 
   if (!current) {
-    return NextResponse.json({ error: "Không tìm thấy Project" }, { status: 404 });
+    return NextResponse.json({ error: "Không tìm thấy Dự án" }, { status: 404 });
   }
 
   await db.execute(

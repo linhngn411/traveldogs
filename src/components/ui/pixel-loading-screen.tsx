@@ -7,7 +7,7 @@ interface PixelCampLoadingScreenProps {
 }
 
 export function PixelCampLoadingScreen({
-  title = "Đang dựng trại TravelDogs...",
+  title = "Đang tải TravelDogs...",
   subtitle = "Đang đồng bộ dữ liệu chuyến đi",
 }: PixelCampLoadingScreenProps) {
   return (

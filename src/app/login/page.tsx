@@ -22,9 +22,9 @@ export default async function LoginPage({
 
   return (
     <main className="mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col justify-center px-4 py-8 pt-safe pb-safe lg:grid lg:grid-cols-12 lg:items-center lg:gap-12 lg:px-10">
-      {/* Cột trái: Tranh Pixel Art Cắm trại bên hồ + Logo 4 chú chó gốc */}
+      {/* Cột trái: Tranh Pixel Art + Logo 4 chú chó gốc */}
       <section className="space-y-4 lg:col-span-6">
-        <div className="pixel-panel inline-flex items-center gap-3.5 px-4 py-3">
+        <div className="pixel-panel hidden lg:inline-flex items-center gap-3.5 px-4 py-3">
           <img
             src="/icons/icon-mark.png"
             alt="TravelDogs"
@@ -35,7 +35,7 @@ export default async function LoginPage({
               TravelDogs
             </p>
             <p className="text-xs font-bold text-bamboo-600 mt-0.5">
-              Nhật ký cắm trại &amp; du lịch nhóm
+              Tất cả chuyến đi của chó
             </p>
           </div>
         </div>
@@ -45,11 +45,11 @@ export default async function LoginPage({
         <div className="pixel-panel p-5 space-y-4">
           <div className="space-y-1.5">
             <h1 className="font-pixel text-3xl leading-[1.05] text-bamboo-950 lg:text-4xl">
-              Dựng trại bên hồ, lên lịch trình cùng hội bạn.
+              Lên lịch trình du lịch cùng hội chó.
             </h1>
             <p className="text-sm leading-relaxed text-bamboo-600">
               Ghim địa điểm Google Maps trực tiếp, sắp lịch đi chơi, lưu hóa đơn
-              và chia tiền công bằng theo từng Project riêng biệt.
+              và chia tiền công bằng theo từng Dự án riêng biệt.
             </p>
           </div>
 
@@ -62,7 +62,7 @@ export default async function LoginPage({
                 <strong className="font-semibold text-bamboo-950">
                   Google Maps trực tiếp
                 </strong>{" "}
-                — tìm điểm cắm trại, quán ăn và chỉ đường ngay trong trang.
+                — tìm điểm đi chơi, quán ăn và chỉ đường ngay trong trang.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -82,7 +82,7 @@ export default async function LoginPage({
               </span>
               <p className="text-sm text-bamboo-600">
                 <strong className="font-semibold text-bamboo-950">
-                  Phân quyền từng Project
+                  Phân quyền từng Dự án
                 </strong>{" "}
                 — mỗi tài khoản chỉ vào đúng chuyến đi được cấp phép.
               </p>
@@ -91,15 +91,15 @@ export default async function LoginPage({
         </div>
       </section>
 
-      {/* Cột phải: Thẻ đăng nhập kiểu Sổ tay Cắm trại Pixel */}
+      {/* Cột phải: Thẻ đăng nhập kiểu Sổ tay Pixel */}
       <section className="mt-7 lg:col-span-6 lg:mt-0">
         <div className="pixel-panel mx-auto w-full max-w-md overflow-hidden">
           <div className="border-b-[3px] border-[#162920] bg-[#233d32] px-6 py-4 shadow-[inset_2px_2px_0_#3a6150]">
             <h2 className="font-pixel text-3xl leading-none text-[#f6f1e3] [text-shadow:2px_2px_0_#162920]">
-              Vào trại TravelDogs
+              Đăng nhập TravelDogs
             </h2>
             <p className="text-xs text-[#b7cfc2] mt-1">
-              Đăng nhập bằng tài khoản nội bộ do Admin cấp.
+              Đăng nhập bằng tài khoản nội bộ do Normal Dog cấp.
             </p>
           </div>
 
@@ -109,7 +109,7 @@ export default async function LoginPage({
             {process.env.NODE_ENV !== "production" && (
               <div className="pixel-slot px-3.5 py-2.5 text-xs text-bamboo-600">
                 <span className="font-semibold text-bamboo-950">
-                  Admin local:{" "}
+                  Normal Dog local:{" "}
                 </span>
                 <code className="font-mono font-bold text-bamboo-800">
                   {process.env.ADMIN_USERNAME || "admin"}

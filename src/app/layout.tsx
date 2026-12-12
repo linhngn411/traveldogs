@@ -6,7 +6,7 @@ import { PixelNavigationLoader } from "@/components/ui/pixel-navigation-loader";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "TravelDogs — Du lịch cùng hội bạn",
+  title: "TravelDogs — Chó đi du lịch",
   description:
     "Lên lịch trình cộng tác, lưu địa điểm bản đồ, quản lý chi phí & hóa đơn du lịch chuẩn mobile & desktop.",
   manifest: "/manifest.json",
@@ -24,6 +24,10 @@ export const metadata: Metadata = {
     capable: true,
     statusBarStyle: "black-translucent",
     title: "TravelDogs",
+  },
+  other: {
+    "apple-mobile-web-app-capable": "yes",
+    "mobile-web-app-capable": "yes",
   },
 };
 

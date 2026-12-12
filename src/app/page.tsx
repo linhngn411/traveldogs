@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getDb, toPlain } from "@/lib/db";
 import { TripsHomeClient } from "@/components/trip/trips-home-client";
+import { getVietnamIsoDate } from "@/lib/trip-status";
 import type { Trip, TripRole } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export default async function HomePage() {
   let trips: Array<{
     role: TripRole;
     joined_at: string;
+    pinned_at: string | null;
     trip: Trip;
     members: Array<{
       id: string;
@@ -24,6 +26,14 @@ export default async function HomePage() {
       avatar_url: string | null;
     }>;
   }> = [];
+
+  const pinnedRows = await db.queryAll<{ trip_id: string; pinned_at: string }>(
+    "SELECT trip_id, pinned_at FROM user_pinned_trips WHERE user_id = ?",
+    [user.id]
+  );
+  const pinnedByTripId = new Map<string, string>(
+    pinnedRows.map((r) => [r.trip_id, r.pinned_at])
+  );
 
   const memberRows = await db.queryAll<{
     trip_id: string;
@@ -72,6 +82,7 @@ export default async function HomePage() {
     trips = rows.map((r) => ({
       role: (r.member_role ?? "viewer") as TripRole,
       joined_at: r.joined_at ?? r.created_at,
+      pinned_at: pinnedByTripId.get(r.id) ?? null,
       members: membersByTripId.get(r.id) ?? [],
       trip: {
         id: r.id,
@@ -102,6 +113,7 @@ export default async function HomePage() {
     trips = rows.map((r) => ({
       role: r.role,
       joined_at: r.joined_at,
+      pinned_at: pinnedByTripId.get(r.id) ?? null,
       members: membersByTripId.get(r.id) ?? [],
       trip: {
         id: r.id,
@@ -119,5 +131,11 @@ export default async function HomePage() {
     }));
   }
 
-  return <TripsHomeClient profile={toPlain(user)} initialTrips={toPlain(trips)} />;
+  return (
+    <TripsHomeClient
+      profile={toPlain(user)}
+      initialTrips={toPlain(trips)}
+      serverTodayIso={getVietnamIsoDate()}
+    />
+  );
 }

@@ -47,6 +47,7 @@ import { ItineraryTab } from "@/components/trip/itinerary-tab";
 import { MapPlacesTab } from "@/components/trip/map-places-tab";
 import { ExpensesTab } from "@/components/trip/expenses-tab";
 import { MembersTab } from "@/components/trip/members-tab";
+import { TripCountdownInlineBadge } from "@/components/trip/trip-countdown";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
 import type { RouteStop } from "@/lib/route-optimizer";
 
@@ -555,10 +556,13 @@ export function TripWorkspace({
                   {data.trip.name}
                 </h1>
               </div>
-              <p className="truncate text-[11px] text-[#b7cfc2] mt-0.5">
-                {formatDateRange(data.trip.start_date, data.trip.end_date)} ·{" "}
-                {data.members.length} thành viên
-              </p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#b7cfc2] mt-0.5">
+                <span className="truncate">
+                  {formatDateRange(data.trip.start_date, data.trip.end_date)} ·{" "}
+                  {data.members.length} thành viên
+                </span>
+                <TripCountdownInlineBadge startDate={data.trip.start_date} />
+              </div>
             </div>
           </div>
 

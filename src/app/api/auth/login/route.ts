@@ -55,7 +55,7 @@ export async function POST(request: Request) {
 
   if (!row.is_active) {
     return NextResponse.json(
-      { error: "Tài khoản này đã bị Admin tạm khóa" },
+      { error: "Tài khoản này đã bị Normal Dog tạm khóa" },
       { status: 403 }
     );
   }

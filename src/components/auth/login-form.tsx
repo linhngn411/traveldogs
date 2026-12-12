@@ -41,7 +41,7 @@ export function LoginForm({ nextPath = "/" }: { nextPath?: string }) {
       toast.success(`Xin chào ${data.user.display_name}!`);
       const safeNext =
         nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
-      startNavigationLoading("Đang vào trại TravelDogs...");
+      startNavigationLoading("Đang vào TravelDogs...");
       router.replace(safeNext);
       router.refresh();
     } catch {

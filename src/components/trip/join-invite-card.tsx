@@ -34,7 +34,7 @@ export function JoinInviteCard({
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error ?? "Không thể tham gia Project");
+        toast.error(data.error ?? "Không thể tham gia Dự án");
         setJoining(false);
         return;
       }
@@ -42,7 +42,7 @@ export function JoinInviteCard({
       toast.success(
         data.already_member
           ? `Bạn đã có quyền trong "${data.trip_name}" rồi!`
-          : `Đã tham gia Project "${data.trip_name}"!`
+          : `Đã tham gia Dự án "${data.trip_name}"!`
       );
       startNavigationLoading("Đang mở chuyến đi...");
       router.replace(`/trips/${data.trip_id}`);
@@ -101,13 +101,13 @@ export function JoinInviteCard({
           ) : (
             <PartyPopper className="h-5 w-5" />
           )}
-          <span>{joining ? "Đang tham gia..." : "Xác nhận tham gia Project"}</span>
+          <span>{joining ? "Đang tham gia..." : "Xác nhận tham gia Dự án"}</span>
         </Button>
         <Button
           variant="ghost"
           className="w-full"
           onClick={() => {
-            startNavigationLoading("Đang về trại chính...");
+            startNavigationLoading("Đang về trang chủ...");
             router.push("/");
           }}
           disabled={joining}
@@ -168,7 +168,7 @@ export function JoinInviteCard({
           ) : (
             <UserPlus className="h-5 w-5" />
           )}
-          <span>Tạo tài khoản & Vào Project</span>
+          <span>Tạo tài khoản & Vào Dự án</span>
         </Button>
       </form>
 
@@ -177,7 +177,7 @@ export function JoinInviteCard({
           href={`/login?next=/invite/${token}`}
           className="text-xs font-extrabold text-bamboo-700 hover:underline"
         >
-          Đã có tài khoản do Admin cấp? Đăng nhập tại đây
+          Đã có tài khoản do Normal Dog cấp? Đăng nhập tại đây
         </Link>
       </div>
     </div>

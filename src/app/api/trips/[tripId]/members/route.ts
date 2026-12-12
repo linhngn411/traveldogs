@@ -123,7 +123,7 @@ export async function PATCH(
   );
   if (!targetMember) {
     return NextResponse.json(
-      { error: "Thành viên không thuộc Project này" },
+      { error: "Thành viên không thuộc Dự án này" },
       { status: 404 }
     );
   }
@@ -170,14 +170,14 @@ export async function DELETE(
   const isSelf = targetUserId === auth.user.id;
   if (!isSelf && auth.role !== "owner") {
     return NextResponse.json(
-      { error: "Chỉ chủ Project hoặc Admin mới có quyền xóa thành viên khác" },
+      { error: "Chỉ Chủ dự án hoặc Normal Dog mới có quyền xóa thành viên khác" },
       { status: 403 }
     );
   }
 
   if (isSelf && auth.role === "owner") {
     return NextResponse.json(
-      { error: "Chủ Project không thể tự rời khỏi nhóm" },
+      { error: "Chủ dự án không thể tự rời khỏi nhóm" },
       { status: 400 }
     );
   }

@@ -25,7 +25,7 @@ export async function GET(
   );
 
   if (!row) {
-    return NextResponse.json({ error: "Không tìm thấy Project" }, { status: 404 });
+    return NextResponse.json({ error: "Không tìm thấy Dự án" }, { status: 404 });
   }
 
   return NextResponse.json(

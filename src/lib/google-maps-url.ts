@@ -165,8 +165,9 @@ export function buildGoogleMapsDirectionsEmbedUrl(options: {
   destination: string;
   mode?: GoogleDirectionMode;
   layer?: GoogleMapLayer;
+  center?: { lat: number; lng: number; zoom?: number };
 }): string {
-  const { origin, destination, mode = "d", layer = "m" } = options;
+  const { origin, destination, mode = "d", layer = "m", center } = options;
   const params = new URLSearchParams({
     saddr: origin,
     daddr: destination,
@@ -176,6 +177,10 @@ export function buildGoogleMapsDirectionsEmbedUrl(options: {
     ie: "UTF8",
     output: "embed",
   });
+  if (center) {
+    params.set("ll", `${center.lat},${center.lng}`);
+    params.set("z", String(center.zoom ?? 16));
+  }
   return `https://maps.google.com/maps?${params.toString()}`;
 }
 
@@ -187,8 +192,9 @@ export function buildGoogleMapsMultiStopEmbedUrl(options: {
   stops: Array<{ lat: number; lng: number }>;
   mode?: GoogleDirectionMode;
   layer?: GoogleMapLayer;
+  center?: { lat: number; lng: number; zoom?: number };
 }): string {
-  const { stops, mode = "d", layer = "m" } = options;
+  const { stops, mode = "d", layer = "m", center } = options;
   if (stops.length < 2) {
     const first = stops[0];
     return buildGoogleMapsEmbedUrl({
@@ -208,6 +214,7 @@ export function buildGoogleMapsMultiStopEmbedUrl(options: {
     destination: destinationChain,
     mode,
     layer,
+    center,
   });
 }
 

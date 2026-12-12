@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  readStoredChoice,
+  writeStoredChoice,
+} from "@/lib/use-persistent-state";
 import dynamic from "next/dynamic";
 import { APIProvider, Map as GoogleMap, Marker } from "@vis.gl/react-google-maps";
 import { toast } from "sonner";
@@ -213,6 +217,14 @@ export function MapPlacesTab({
   const [mapEngine, setMapEngine] = useState<"interactive" | "google-embed">(
     "google-embed"
   );
+  // Nạp lựa chọn bản đồ (Google / OpenStreetMap) đã lưu của người dùng
+  useEffect(() => {
+    const stored = readStoredChoice("td_map_engine", [
+      "interactive",
+      "google-embed",
+    ] as const);
+    if (stored) setMapEngine(stored);
+  }, []);
   const [resolvingPin, setResolvingPin] = useState(false);
   const [resolvingManualLink, setResolvingManualLink] = useState(false);
   const [activeEmbedCid, setActiveEmbedCid] = useState<string>("");
@@ -1113,7 +1125,7 @@ export function MapPlacesTab({
         toast.error(data.error ?? "Không thể lưu địa điểm");
         return;
       }
-      toast.success("Đã lưu địa điểm vào Project!");
+      toast.success("Đã lưu địa điểm vào Dự án!");
       setOpenManual(false);
       setActiveEmbedQuery("");
       setActiveEmbedCid("");
@@ -1556,6 +1568,7 @@ export function MapPlacesTab({
         onSwitchToInteractive={() => {
           setActiveEmbedQuery("");
           setMapEngine("interactive");
+          writeStoredChoice("td_map_engine", "interactive");
         }}
       />
     ) : (
@@ -1657,7 +1670,10 @@ export function MapPlacesTab({
               ? () => setActiveMapPlace(null)
               : undefined
         }
-        onSwitchToGoogleEmbed={() => setMapEngine("google-embed")}
+        onSwitchToGoogleEmbed={() => {
+          setMapEngine("google-embed");
+          writeStoredChoice("td_map_engine", "google-embed");
+        }}
       />
     );
 

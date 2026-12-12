@@ -43,7 +43,7 @@ export const CAMP_SCENES: CampSceneOption[] = [
   // === NHÓM 1: TỐI GIẢN ĐỘNG (9 cảnh) ===
   {
     id: "lakeside-camp",
-    label: "Hồ cắm trại",
+    label: "Ven hồ rừng thông",
     image: "/assets/pixel/animated_bg/minimal-lakeside-camp.gif",
     objectPosition: "center bottom",
     group: "minimal",
@@ -99,7 +99,7 @@ export const CAMP_SCENES: CampSceneOption[] = [
   },
   {
     id: "campfire-night",
-    label: "Lửa trại đêm",
+    label: "Ánh lửa đêm",
     image: "/assets/pixel/animated_bg/campfire-night.gif",
     objectPosition: "center 72%",
     group: "minimal",

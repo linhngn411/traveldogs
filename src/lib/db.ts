@@ -26,7 +26,7 @@ const DATA_DIR = path.resolve(
 );
 const DB_PATH = path.join(DATA_DIR, "traveldogs.sqlite");
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 const globalForDb = globalThis as typeof globalThis & {
   __traveldogsDb?: DbClient;
@@ -143,6 +143,14 @@ async function initSchema(db: DbClient, isLocal: boolean): Promise<void> {
       PRIMARY KEY (trip_id, user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_trip_members_user_id ON trip_members(user_id);
+
+    CREATE TABLE IF NOT EXISTS user_pinned_trips (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      pinned_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, trip_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_pinned_trips_user_id ON user_pinned_trips(user_id, pinned_at DESC);
 
     CREATE TABLE IF NOT EXISTS trip_invites (
       id TEXT PRIMARY KEY,
@@ -326,7 +334,7 @@ async function seedInitialData(db: DbClient): Promise<void> {
           tripId,
           "Chó đi Đà Lạt",
           "trees",
-          "Project mẫu tạo sẵn — bạn có thể sửa hoặc tạo Project mới.",
+          "Dự án mẫu tạo sẵn — bạn có thể sửa hoặc tạo Dự án mới.",
           "2026-03-13",
           "2026-03-15",
           12000000,

@@ -47,9 +47,9 @@ export const TRIP_ICON_CHOICES: Array<{
   label: string;
   Icon: PixelIconComponent;
 }> = [
-  { key: "tent", label: "Cắm trại bên hồ", Icon: Tent },
+  { key: "tent", label: "Ven hồ", Icon: Tent },
   { key: "trees", label: "Rừng thông", Icon: TreePine },
-  { key: "fire", label: "Lửa trại", Icon: Fire },
+  { key: "fire", label: "Ánh lửa", Icon: Fire },
   { key: "waves", label: "Câu cá / Hồ", Icon: Fish },
   { key: "anchor", label: "Bến thuyền", Icon: Anchor },
   { key: "plane", label: "Du ngoạn thuyền", Icon: Ship },

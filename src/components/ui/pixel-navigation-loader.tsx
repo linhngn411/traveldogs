@@ -35,7 +35,7 @@ function getLoadingLabelForPath(pathname: string): string {
   if (pathname.startsWith("/admin")) return "Đang mở quản trị...";
   if (pathname.startsWith("/login")) return "Đang mở đăng nhập...";
   if (pathname.startsWith("/invite/")) return "Đang mở lời mời...";
-  if (pathname === "/") return "Đang về trại chính...";
+  if (pathname === "/") return "Đang về trang chủ...";
   return "Đang tải dữ liệu...";
 }
 
