@@ -26,7 +26,7 @@ const DATA_DIR = path.resolve(
 );
 const DB_PATH = path.join(DATA_DIR, "traveldogs.sqlite");
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 const globalForDb = globalThis as typeof globalThis & {
   __traveldogsDb?: DbClient;
@@ -196,6 +196,7 @@ async function initSchema(db: DbClient, isLocal: boolean): Promise<void> {
       day_index INTEGER NOT NULL DEFAULT 0,
       label TEXT NOT NULL,
       date TEXT,
+      custom_item_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_trip_days_trip_id ON trip_days(trip_id, day_index);
@@ -285,6 +286,26 @@ async function initSchema(db: DbClient, isLocal: boolean): Promise<void> {
     await db.execute(
       "ALTER TABLE trips ADD COLUMN sync_version INTEGER NOT NULL DEFAULT 1;"
     );
+  }
+
+  const dayColumns = await db.queryAll<{ name: string }>("PRAGMA table_info(trip_days)");
+  if (!dayColumns.some((column) => column.name === "custom_item_order")) {
+    await db.batch([
+      { sql: "ALTER TABLE trip_days ADD COLUMN custom_item_order INTEGER NOT NULL DEFAULT 0" },
+      {
+        // Giữ các ngày có thứ tự đã lưu khác thứ tự thêm hoạt động.
+        sql: `UPDATE trip_days SET custom_item_order = 1 WHERE id IN (
+          SELECT day_id FROM (
+            SELECT day_id, rowid,
+                   LAG(rowid) OVER (PARTITION BY day_id ORDER BY sort_order, rowid) AS previous_rowid
+            FROM itinerary_items
+          ) WHERE previous_rowid > rowid
+        )`,
+      },
+    ]).catch(async (error: unknown) => {
+      const columns = await db.queryAll<{ name: string }>("PRAGMA table_info(trip_days)");
+      if (!columns.some((column) => column.name === "custom_item_order")) throw error;
+    });
   }
 
   const expenseCols = await db.queryAll<{ name: string }>(

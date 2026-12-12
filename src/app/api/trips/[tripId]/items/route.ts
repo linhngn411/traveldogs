@@ -111,8 +111,9 @@ export async function PATCH(
     }
 
     const userId = auth.user.id;
-    await db.batch(
-      parsedReorder.data.reorder.map((entry) =>
+    const reorder = parsedReorder.data.reorder;
+    await db.batch([
+      ...reorder.map((entry) =>
         entry.day_id
           ? {
               sql: "UPDATE itinerary_items SET sort_order = ?, day_id = ?, updated_by = ?, updated_at = ? WHERE id = ? AND trip_id = ?",
@@ -122,8 +123,16 @@ export async function PATCH(
               sql: "UPDATE itinerary_items SET sort_order = ?, updated_by = ?, updated_at = ? WHERE id = ? AND trip_id = ?",
               args: [entry.sort_order, userId, now, entry.id, tripId],
             }
-      )
-    );
+      ),
+      {
+        sql: `UPDATE trip_days SET custom_item_order = 1
+              WHERE trip_id = ? AND id IN (
+                SELECT day_id FROM itinerary_items
+                WHERE trip_id = ? AND id IN (SELECT value FROM json_each(?))
+              )`,
+        args: [tripId, tripId, JSON.stringify(reorder.map((entry) => entry.id))],
+      },
+    ]);
 
     await emitTripUpdate(tripId, "items_reordered");
     return NextResponse.json({ ok: true });

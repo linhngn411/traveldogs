@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireTripRole } from "@/lib/auth";
 import { getDb, toPlain } from "@/lib/db";
 import { placeCategories, savePlaceSchema } from "@/lib/validators";
-import { findMatchingSavedPlace } from "@/lib/google-maps-url";
+import { extractGoogleMapsCid, findMatchingSavedPlace } from "@/lib/google-maps-url";
 import { emitTripUpdate } from "@/lib/realtime";
 
 const updatePlaceSchema = z.object({
@@ -142,7 +142,6 @@ export async function PATCH(
     address: string | null;
     lat: number;
     lng: number;
-    google_maps_uri: string | null;
     category: string;
     note: string | null;
   }>("SELECT * FROM saved_places WHERE id = ? AND trip_id = ?", [
@@ -157,9 +156,18 @@ export async function PATCH(
     );
   }
 
+  const mapsUrl = parsed.data.google_maps_uri || null;
+  const mapsCid = mapsUrl ? extractGoogleMapsCid(mapsUrl) : null;
+  const mapsUpdate = parsed.data.google_maps_uri !== undefined
+    ? {
+        sql: ", google_place_id = CASE WHEN google_maps_uri IS NOT ? THEN ? ELSE google_place_id END, google_maps_uri = ?",
+        args: [mapsUrl, mapsCid ? `gmaps-cid-${mapsCid}` : null, mapsUrl],
+      }
+    : { sql: "", args: [] };
+
   await db.execute(
     `UPDATE saved_places
-     SET name = ?, address = ?, lat = ?, lng = ?, google_maps_uri = ?, category = ?, note = ?
+     SET name = ?, address = ?, lat = ?, lng = ?, category = ?, note = ?${mapsUpdate.sql}
      WHERE id = ? AND trip_id = ?`,
     [
       parsed.data.name,
@@ -168,11 +176,9 @@ export async function PATCH(
         : current.address,
       parsed.data.lat !== undefined ? parsed.data.lat : Number(current.lat),
       parsed.data.lng !== undefined ? parsed.data.lng : Number(current.lng),
-      parsed.data.google_maps_uri !== undefined
-        ? parsed.data.google_maps_uri || null
-        : current.google_maps_uri,
       parsed.data.category ?? current.category,
       parsed.data.note !== undefined ? parsed.data.note || null : current.note,
+      ...mapsUpdate.args,
       parsed.data.id,
       tripId,
     ]

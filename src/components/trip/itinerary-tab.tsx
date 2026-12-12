@@ -91,15 +91,16 @@ interface ItineraryTabProps {
   expenses: Expense[];
   attachments: Attachment[];
   selectedDayId: string;
-  focusedPlaceId?: string | null;
+  focusedItemId?: string | null;
+  tripRouteStops: RouteStop[];
   onSelectDay: (dayId: string) => void;
   onRefresh: () => Promise<void>;
-  onOpenPlaceOnMap: (placeId: string) => void;
+  onOpenPlaceOnMap: (itemId: string, placeId: string) => void;
   onDirectToPlaceOnMap: (
     destinationPlaceId: string,
     originPlaceId?: string | null
   ) => void;
-  onOpenDayRoute?: (day: TripDay, stops: RouteStop[]) => void;
+  onOpenRoute: (stops: RouteStop[], day?: TripDay) => void;
   onOpenAddItem: (dayId: string) => void;
   onAddExpenseForItem: (item: ItineraryItem) => void;
 }
@@ -157,7 +158,7 @@ interface ItineraryCardProps {
   onOpenDetail: () => void;
   onDeleteRequest: () => void;
   onAddExpense: () => void;
-  onOpenMap: (placeId: string) => void;
+  onOpenMap: (itemId: string, placeId: string) => void;
 }
 
 function ItineraryTimelineCard({
@@ -192,7 +193,7 @@ function ItineraryTimelineCard({
       return;
     }
     if (place) {
-      onOpenMap(place.id);
+      onOpenMap(item.id, place.id);
     } else {
       onOpenDetail();
     }
@@ -538,12 +539,13 @@ export function ItineraryTab({
   expenses,
   attachments,
   selectedDayId,
-  focusedPlaceId,
+  focusedItemId,
+  tripRouteStops,
   onSelectDay,
   onRefresh,
   onOpenPlaceOnMap,
   onDirectToPlaceOnMap,
-  onOpenDayRoute,
+  onOpenRoute,
   onOpenAddItem,
   onAddExpenseForItem,
 }: ItineraryTabProps) {
@@ -617,10 +619,6 @@ export function ItineraryTab({
       const list = map.get(item.day_id) ?? [];
       list.push(item);
       map.set(item.day_id, list);
-    }
-    for (const [dayId, list] of map.entries()) {
-      list.sort((a, b) => a.sort_order - b.sort_order);
-      map.set(dayId, list);
     }
     return map;
   }, [items]);
@@ -907,6 +905,7 @@ export function ItineraryTab({
   }, [dayItems, placeById]);
 
   const activeDayObj = orderedDays.find((d) => d.id === activeDayId);
+  const routeStops = viewMode === "all" ? tripRouteStops : activeDayStops;
 
   // Tọa độ đại diện để tải dự báo thời tiết (ưu tiên điểm đầu tiên của ngày đang chọn -> điểm đầu tiên của Project)
   const weatherAnchorPlace = useMemo(() => {
@@ -1150,20 +1149,19 @@ export function ItineraryTab({
 
               {/* Nhóm nút gọn ở Chế độ Xem: Lộ trình + Bật Chế độ Sửa */}
               <div className="flex shrink-0 items-center gap-1.5">
-                {onOpenDayRoute &&
-                  viewMode === "day" &&
-                  activeDayObj &&
-                  activeDayStops.length >= 2 && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenDayRoute(activeDayObj, activeDayStops)}
-                      title="Xem chuỗi chỉ đường & tối ưu đường ngắn nhất cho ngày này"
-                      className="inline-flex h-[32px] shrink-0 items-center gap-1 rounded-none border-2 border-[#241d18] bg-[#b94e2a] px-2.5 text-[11px] font-extrabold text-white shadow-[inset_1px_1px_0_#dd724d,2px_2px_0_#241d18] hover:bg-[#9e3f20] active:translate-y-[1px] transition cursor-pointer"
-                    >
-                      <Route className="h-3.5 w-3.5 shrink-0" />
-                      <span>Lộ trình ({activeDayStops.length})</span>
-                    </button>
-                  )}
+                {routeStops.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenRoute(routeStops, viewMode === "day" ? activeDayObj : undefined)
+                    }
+                    title={viewMode === "all" ? "Xem lộ trình toàn chuyến" : "Xem lộ trình trong ngày"}
+                    className="inline-flex h-[32px] shrink-0 items-center gap-1 rounded-none border-2 border-[#241d18] bg-[#b94e2a] px-2.5 text-[11px] font-extrabold text-white shadow-[inset_1px_1px_0_#dd724d,2px_2px_0_#241d18] hover:bg-[#9e3f20] active:translate-y-[1px] transition cursor-pointer"
+                  >
+                    <Route className="h-3.5 w-3.5 shrink-0" />
+                    <span>Lộ trình ({routeStops.length})</span>
+                  </button>
+                )}
 
                 {canEdit && (
                   <button
@@ -1364,9 +1362,7 @@ export function ItineraryTab({
                             canEdit={canEdit}
                             isEditMode={effectiveEditMode}
                             isLast={isLastDay && itemIdx === list.length - 1}
-                            isFocused={
-                              Boolean(focusedPlaceId && item.place_id === focusedPlaceId)
-                            }
+                            isFocused={item.id === focusedItemId}
                             onOpenDetail={() => setEditingItem({ ...item })}
                             onDeleteRequest={() =>
                               setConfirmState({
@@ -1436,9 +1432,7 @@ export function ItineraryTab({
                         canEdit={canEdit}
                         isEditMode={effectiveEditMode}
                         isLast={idx === dayItems.length - 1}
-                        isFocused={
-                          Boolean(focusedPlaceId && item.place_id === focusedPlaceId)
-                        }
+                        isFocused={item.id === focusedItemId}
                         onOpenDetail={() => setEditingItem({ ...item })}
                         onDeleteRequest={() =>
                           setConfirmState({

@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { Volume2, VolumeX } from "lucide-react";
 import { PixelSelect } from "@/components/ui/pixel-select";
 import { cn } from "@/lib/utils";
 
@@ -28,16 +30,16 @@ export type CampSceneId =
   // 3 cảnh pixel cổ điển (OpenGameArt cũ)
   | "mountain-river"
   | "night-cabin"
-  | "winter-peaks";
+  | "winter-peaks"
+  | "feelings-are-fatal";
 
-export interface CampSceneOption {
+export type CampSceneOption = {
   id: CampSceneId;
   label: string;
-  image: string;
   objectPosition: string;
   group: CampSceneGroup;
   animated: boolean;
-}
+} & ({ image: string; video?: never } | { video: string; image?: never });
 
 export const CAMP_SCENES: CampSceneOption[] = [
   // === NHÓM 1: TỐI GIẢN ĐỘNG (9 cảnh) ===
@@ -197,10 +199,18 @@ export const CAMP_SCENES: CampSceneOption[] = [
     group: "classic",
     animated: false,
   },
+  {
+    id: "feelings-are-fatal",
+    label: "Feelings Are Fatal",
+    video: "/assets/videos/feelings-are-fatal.mp4",
+    objectPosition: "center center",
+    group: "detailed",
+    animated: true,
+  },
 ];
 
-// Banner Trang chủ & Đăng nhập giữ 8 cảnh tối giản gọn gàng
-const BANNER_SCENES = CAMP_SCENES.filter((s) => s.group === "minimal").slice(0, 8);
+const DEFAULT_BANNER_SCENES = CAMP_SCENES.filter((s) => s.group === "minimal").slice(0, 8);
+const BANNER_SCENES = [...DEFAULT_BANNER_SCENES, ...CAMP_SCENES.filter((s) => s.video)];
 
 const STORAGE_KEY = "traveldogs:minimal-pixel-scene-v2";
 const SCENE_CHANGE_EVENT = "traveldogs:camp-scene-change";
@@ -239,7 +249,7 @@ export function resolveTripScene(
   if (icon === "mountain" || icon === "⛰️") return CAMP_SCENES[2];
   if (icon === "compass" || icon === "camera") return CAMP_SCENES[5];
   if (icon === "plane" || icon === "✈️") return CAMP_SCENES[1];
-  return BANNER_SCENES[index % BANNER_SCENES.length];
+  return DEFAULT_BANNER_SCENES[index % DEFAULT_BANNER_SCENES.length];
 }
 
 function readSavedScene(fallback: CampSceneId): CampSceneId {
@@ -253,6 +263,74 @@ function readSavedScene(fallback: CampSceneId): CampSceneId {
     // ignore storage errors
   }
   return fallback;
+}
+
+function CampSceneVideo({
+  scene,
+  backdrop = false,
+  showMusicControl = true,
+}: {
+  scene: Extract<CampSceneOption, { video: string }>;
+  backdrop?: boolean;
+  showMusicControl?: boolean;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [musicEnabled, setMusicEnabled] = useState(false);
+  const MusicIcon = musicEnabled ? Volume2 : VolumeX;
+
+  function toggleMusic() {
+    const video = videoRef.current;
+    if (!video) return;
+    const enableMusic = video.muted;
+    video.muted = !enableMusic;
+    setMusicEnabled(enableMusic);
+    if (enableMusic) {
+      void video.play().catch(() => {
+        video.muted = true;
+        setMusicEnabled(false);
+      });
+    }
+  }
+
+  return (
+    <>
+      <video
+        ref={videoRef}
+        src={scene.video}
+        style={{ objectPosition: scene.objectPosition }}
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none block h-full w-full object-cover",
+          backdrop && "fixed inset-0 z-0 scale-[1.04] blur-[3px]"
+        )}
+        autoPlay
+        loop
+        muted={!musicEnabled}
+        playsInline
+        preload="metadata"
+      />
+      {backdrop && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 bg-[#f3ede0]/45" />
+      )}
+      {showMusicControl && (
+        <button
+          type="button"
+          onClick={toggleMusic}
+          aria-label="Nhạc nền"
+          aria-pressed={musicEnabled}
+          className={cn(
+            "flex min-h-9 items-center gap-1.5 border-2 border-[#162920] bg-[#233d32] px-2.5 text-xs font-bold text-[#f6f1e3] shadow-[2px_2px_0_#162920] transition hover:bg-[#182d24] cursor-pointer",
+            backdrop
+              ? "fixed bottom-[calc(var(--safe-bottom)+4.5rem)] left-3 z-40 lg:bottom-4"
+              : "absolute bottom-2.5 right-2.5"
+          )}
+        >
+          <MusicIcon aria-hidden="true" className="h-4 w-4" />
+          {musicEnabled ? "Tắt nhạc" : "Bật nhạc"}
+        </button>
+      )}
+    </>
+  );
 }
 
 /**
@@ -288,10 +366,10 @@ export function LakesideCampBanner({
     setSceneId(id);
     try {
       window.localStorage.setItem(STORAGE_KEY, id);
-      window.dispatchEvent(new CustomEvent(SCENE_CHANGE_EVENT, { detail: id }));
     } catch {
       // ignore
     }
+    window.dispatchEvent(new CustomEvent(SCENE_CHANGE_EVENT, { detail: id }));
   }
 
   const current =
@@ -305,12 +383,16 @@ export function LakesideCampBanner({
         className
       )}
     >
-      <img
-        src={current.image}
-        alt={`Hình nền động pixel art tối giản — ${current.label}`}
-        style={{ objectPosition: current.objectPosition }}
-        className="h-full w-full object-cover pixelated block"
-      />
+      {current.video ? (
+        <CampSceneVideo key={current.id} scene={current} />
+      ) : (
+        <img
+          src={current.image}
+          alt={`Hình nền động pixel art tối giản — ${current.label}`}
+          style={{ objectPosition: current.objectPosition }}
+          className="h-full w-full object-cover pixelated block"
+        />
+      )}
 
       {interactive && (
         <>
@@ -368,6 +450,7 @@ export function LakesideCampBanner({
  * - Ở Trang chủ / Đăng nhập / Admin, tự đồng bộ theo bối cảnh người dùng chọn trên banner.
  */
 export function PixelCampBackdrop() {
+  const pathname = usePathname();
   const [globalSceneId, setGlobalSceneId] = useState<CampSceneId>("lakeside-camp");
   const [overrideSceneId, setOverrideSceneId] = useState<CampSceneId | null>(
     () => activeBackdropOverride
@@ -411,6 +494,18 @@ export function PixelCampBackdrop() {
   const current =
     CAMP_SCENES.find((s) => s.id === effectiveId) ?? CAMP_SCENES[0];
 
+  if (current.video) {
+    const hasBanner = pathname === "/" || pathname === "/login";
+    return (
+      <CampSceneVideo
+        key={`${current.id}:${hasBanner ? "banner" : "page"}`}
+        scene={current}
+        backdrop
+        showMusicControl={!hasBanner}
+      />
+    );
+  }
+
   return (
     <div
       aria-hidden="true"
@@ -427,9 +522,31 @@ export function PixelCampBackdrop() {
   );
 }
 
-/**
- * Thumbnail Pixel Art cho từng thẻ Project du lịch trên Trang chủ.
- */
+function CampScenePreview({
+  scene,
+  className,
+}: {
+  scene: CampSceneOption;
+  className: string;
+}) {
+  const style = { objectPosition: scene.objectPosition };
+  if (scene.video) {
+    return (
+      <video
+        src={`${scene.video}#t=0.1`}
+        className={cn("pointer-events-none", className)}
+        style={style}
+        aria-hidden="true"
+        muted
+        playsInline
+        preload="metadata"
+      />
+    );
+  }
+  return <img src={scene.image} alt="" style={style} className={className} />;
+}
+
+/** Thumbnail Pixel Art cho từng thẻ dự án trên Trang chủ. */
 export function TripPixelThumbnail({
   thumbnail,
   icon,
@@ -451,10 +568,8 @@ export function TripPixelThumbnail({
         className
       )}
     >
-      <img
-        src={picked.image}
-        alt=""
-        style={{ objectPosition: picked.objectPosition }}
+      <CampScenePreview
+        scene={picked}
         className="h-full w-full object-cover pixelated transition-transform duration-500 group-hover:scale-105"
       />
     </div>
@@ -462,7 +577,7 @@ export function TripPixelThumbnail({
 }
 
 /**
- * Bộ chọn Thumbnail Pixel Art đầy đủ 19 bối cảnh (Tối giản động · Chi tiết động · Pixel cổ điển)
+ * Bộ chọn Thumbnail Pixel Art đầy đủ dùng cho hình nền dự án.
  * dùng trong Cài đặt Project (Nhóm & Mời) và form Tạo Project mới.
  */
 export function TripThumbnailPicker({
@@ -531,10 +646,8 @@ export function TripThumbnailPicker({
               )}
             >
               <div className="relative h-16 w-full overflow-hidden bg-[#233d32]">
-                <img
-                  src={scene.image}
-                  alt={scene.label}
-                  style={{ objectPosition: scene.objectPosition }}
+                <CampScenePreview
+                  scene={scene}
                   className="h-full w-full object-cover pixelated"
                 />
                 {selected ? (
@@ -544,7 +657,7 @@ export function TripThumbnailPicker({
                 ) : (
                   scene.animated && (
                     <span className="absolute top-1 left-1 rounded bg-[#162920]/75 px-1 py-0.5 text-[8px] font-bold text-[#f6f1e3]">
-                      GIF
+                      {scene.video ? "Video" : "GIF"}
                     </span>
                   )
                 )}

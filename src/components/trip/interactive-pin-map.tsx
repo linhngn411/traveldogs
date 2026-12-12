@@ -26,6 +26,7 @@ import {
   buildGoogleMapsExternalUrl,
   buildGoogleMapsMultiStopExternalUrl,
 } from "@/lib/google-maps-url";
+import { MAX_ROUTE_API_STOPS } from "@/lib/route-optimizer";
 import type {
   DayRouteGroup,
   InAppDirectionRoute,
@@ -352,13 +353,13 @@ export function InteractivePinMap({
 
   // Gọi OSRM route geometry qua API nội bộ để vẽ đường thực tế bám theo phố trên OpenStreetMap
   useEffect(() => {
-    if (!activeRouteRequest) {
+    if (!activeRouteRequest || activeRouteRequest.stops.length > MAX_ROUTE_API_STOPS) {
       setOsmRoute({
         loading: false,
-        coordinates: [],
+        coordinates: activeRouteRequest?.stops.map((s) => [s.lat, s.lng]) ?? [],
         distanceKm: null,
         durationMin: null,
-        source: null,
+        source: activeRouteRequest ? "estimate" : null,
       });
       return;
     }
@@ -649,6 +650,7 @@ export function InteractivePinMap({
       {/* 1. Bảng CHUỖI CHỈ ĐƯỜNG nhiều chặng trên OpenStreetMap */}
       {hasMultiStop && multiStopRoute ? (
         <RoutePanel
+          key={multiStopRoute.dayId ?? multiStopRoute.dayLabel ?? "custom-route"}
           route={multiStopRoute}
           places={places}
           canEdit={canEdit}

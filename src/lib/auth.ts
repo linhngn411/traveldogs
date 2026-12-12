@@ -269,7 +269,13 @@ export async function loadTripWorkspaceData(
       [tripId]
     ),
     db.queryAll<Record<string, unknown>>(
-      "SELECT * FROM itinerary_items WHERE trip_id = ? ORDER BY sort_order ASC",
+      `SELECT item.* FROM itinerary_items item
+       JOIN trip_days day ON day.id = item.day_id
+       WHERE item.trip_id = ?
+       ORDER BY day.day_index,
+                CASE WHEN day.custom_item_order = 0 THEN NULLIF(item.start_time, '') IS NULL END,
+                CASE WHEN day.custom_item_order = 0 THEN item.start_time END,
+                item.sort_order, item.rowid`,
       [tripId]
     ),
     db.queryAll<SavedPlace>(

@@ -96,9 +96,7 @@ export default function OfflinePage() {
 
                 <div className="space-y-3">
                   {snap.days.map((day) => {
-                    const dayItems = snap.items
-                      .filter((it) => it.day_id === day.id)
-                      .sort((a, b) => a.sort_order - b.sort_order);
+                    const dayItems = snap.items.filter((it) => it.day_id === day.id);
                     if (dayItems.length === 0) return null;
                     return (
                       <div key={day.id} className="space-y-1.5">

@@ -50,6 +50,7 @@ import {
   type MultiStopRouteState,
 } from "@/components/trip/google-maps-embed";
 import {
+  MAX_ROUTE_API_STOPS,
   buildEstimatedDistanceMatrix,
   computeRouteMetricsFromMatrix,
   type RouteStop,
@@ -81,6 +82,10 @@ const InteractivePinMap = dynamic(
 
 const DEFAULT_CENTER = { lat: 11.9404, lng: 108.4583 }; // Đà Lạt mặc định
 
+export interface PlaceFocusRequest {
+  placeId: string;
+}
+
 interface MapPlacesTabProps {
   tripId: string;
   canEdit: boolean;
@@ -89,8 +94,8 @@ interface MapPlacesTabProps {
   orderedItineraryPlaceIds?: string[];
   dayRouteGroups?: DayRouteGroup[];
   activeDayId?: string;
-  focusPlaceId: string | null;
-  focusPlaceSeq?: number;
+  focusPlaceRequest: PlaceFocusRequest | null;
+  onPlaceFocusHandled: (request: PlaceFocusRequest) => void;
   directionRequest?: {
     destinationPlaceId: string;
     originPlaceId?: string | null;
@@ -120,8 +125,8 @@ export function MapPlacesTab({
   expenses,
   orderedItineraryPlaceIds = [],
   dayRouteGroups = [],
-  focusPlaceId,
-  focusPlaceSeq = 0,
+  focusPlaceRequest,
+  onPlaceFocusHandled,
   directionRequest,
   onDirectionHandled,
   multiStopRequest,
@@ -201,7 +206,10 @@ export function MapPlacesTab({
   const [selectedSaved, setSelectedSaved] = useState<SavedPlace | null>(null);
   const [confirmDeletePlace, setConfirmDeletePlace] =
     useState<SavedPlace | null>(null);
-  const [activeMapPlace, setActiveMapPlace] = useState<SavedPlace | null>(null);
+  const [activeMapPlaceSnapshot, setActiveMapPlace] = useState<SavedPlace | null>(null);
+  const activeMapPlace =
+    places.find((place) => place.id === activeMapPlaceSnapshot?.id) ??
+    activeMapPlaceSnapshot;
   const [pinnedCandidate, setPinnedCandidate] =
     useState<GooglePlaceCandidate | null>(null);
   const [myLocation, setMyLocation] = useState<{
@@ -232,10 +240,10 @@ export function MapPlacesTab({
   const pickRequestIdRef = useRef(0);
   const resolveLinkReqIdRef = useRef(0);
 
-  // Edit saved place name/coords/note state
   const [editingSavedPlace, setEditingSavedPlace] = useState(false);
   const [editSavedName, setEditSavedName] = useState("");
   const [editSavedAddress, setEditSavedAddress] = useState("");
+  const [editSavedMapsLink, setEditSavedMapsLink] = useState("");
   const [editSavedLat, setEditSavedLat] = useState("");
   const [editSavedLng, setEditSavedLng] = useState("");
   const [editSavedCategory, setEditSavedCategory] =
@@ -243,6 +251,14 @@ export function MapPlacesTab({
   const [editSavedNote, setEditSavedNote] = useState("");
   const [updatingSavedPlace, setUpdatingSavedPlace] = useState(false);
   const [reResolvingSaved, setReResolvingSaved] = useState(false);
+  const savedPlaceResolveRef = useRef<AbortController | null>(null);
+  const selectedSavedId = selectedSaved?.id;
+
+  useEffect(() => {
+    return () => {
+      savedPlaceResolveRef.current?.abort();
+    };
+  }, [editingSavedPlace, selectedSavedId]);
 
   // Save place form (dùng khi lưu từ thanh tìm kiếm Google Maps hoặc dán link Google Maps)
   const [openManual, setOpenManual] = useState(false);
@@ -257,22 +273,22 @@ export function MapPlacesTab({
   const [manualCategory, setManualCategory] = useState<PlaceCategory>("food");
   const [manualNote, setManualNote] = useState("");
 
-  // Đồng bộ khi người dùng bấm vào một hoạt động từ cột Lịch trình -> chỉ hiển thị trên bản đồ, KHÔNG bật popup che bản đồ
+  // Hiển thị địa điểm từ lịch trình một lần, kể cả khi địa điểm vừa được lưu.
   useEffect(() => {
-    if (!focusPlaceId) return;
-    const found = places.find((p) => p.id === focusPlaceId);
-    if (found) {
-      setPinnedCandidate(null);
-      setMyLocation(null);
-      setDirectionRoute(null);
-      setMultiStopRoute(null);
-      setSelectedSaved(null);
-      setActiveEmbedQuery("");
-      setActiveEmbedCid("");
-      setActiveMapPlace(found);
-      setViewMode("map");
-    }
-  }, [focusPlaceId, focusPlaceSeq, places]);
+    if (!focusPlaceRequest) return;
+    const found = places.find((p) => p.id === focusPlaceRequest.placeId);
+    if (!found) return;
+    setPinnedCandidate(null);
+    setMyLocation(null);
+    setDirectionRoute(null);
+    setMultiStopRoute(null);
+    setSelectedSaved(null);
+    setActiveEmbedQuery("");
+    setActiveEmbedCid("");
+    setActiveMapPlace(found);
+    setViewMode("map");
+    onPlaceFocusHandled(focusPlaceRequest);
+  }, [focusPlaceRequest, onPlaceFocusHandled, places]);
 
   // Mở chỉ đường trực tiếp khi người dùng bấm "Chỉ đường" từ tab Lịch trình (từ điểm trước đó -> điểm vừa bấm)
   useEffect(() => {
@@ -318,18 +334,11 @@ export function MapPlacesTab({
     if (selectedSaved) {
       return { lat: selectedSaved.lat, lng: selectedSaved.lng };
     }
-    const focused = focusPlaceId
-      ? places.find((p) => p.id === focusPlaceId)
-      : null;
-    if (focused) {
-      return { lat: focused.lat, lng: focused.lng };
-    }
     if (places.length > 0) {
       return { lat: places[0].lat, lng: places[0].lng };
     }
     return DEFAULT_CENTER;
   }, [
-    focusPlaceId,
     places,
     pinnedCandidate,
     myLocation,
@@ -341,10 +350,6 @@ export function MapPlacesTab({
     if (pinnedCandidate || myLocation || activeEmbedQuery.trim()) return null;
     if (activeMapPlace) return activeMapPlace;
     if (selectedSaved) return selectedSaved;
-    if (focusPlaceId) {
-      const focused = places.find((p) => p.id === focusPlaceId);
-      if (focused) return focused;
-    }
     return places[0] ?? null;
   }, [
     pinnedCandidate,
@@ -352,7 +357,6 @@ export function MapPlacesTab({
     activeEmbedQuery,
     activeMapPlace,
     selectedSaved,
-    focusPlaceId,
     places,
   ]);
 
@@ -657,6 +661,7 @@ export function MapPlacesTab({
       "estimate"
     );
     setMultiStopRoute((prev) => (prev ? { ...prev, metrics: estMetrics } : prev));
+    if (stops.length > MAX_ROUTE_API_STOPS) return;
 
     try {
       const res = await fetch("/api/places/route", {
@@ -668,7 +673,7 @@ export function MapPlacesTab({
       const data = await res.json();
       if (data?.metrics) {
         setMultiStopRoute((prev) =>
-          prev && prev.stops.length === stops.length
+          prev?.stops === stops
             ? { ...prev, metrics: data.metrics as RouteSummaryMetrics }
             : prev
         );
@@ -1136,35 +1141,13 @@ export function MapPlacesTab({
     }
 
     if (activeEmbedQuery.trim()) {
-      const trimmed = activeEmbedQuery.trim();
-      try {
-        setAddingActivityFromMap(true);
-        const res = await fetch(`/api/trips/${tripId}/places`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: trimmed,
-            address: trimmed,
-            lat: mapCenter.lat,
-            lng: mapCenter.lng,
-            category: "other",
-            note: null,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.place) {
-          toast.error(data.error ?? "Không thể lưu địa điểm để thêm hoạt động");
-          return;
-        }
-        setActiveEmbedQuery("");
-        setActiveMapPlace(data.place);
-        await onPlacesChange();
-        onAddPlaceToItinerary(data.place);
-      } catch {
-        toast.error("Lỗi khi gắn địa điểm vào hoạt động");
-      } finally {
-        setAddingActivityFromMap(false);
+      // Tìm kiếm trong iframe chỉ có từ khóa, tọa độ tâm bản đồ không thuộc kết quả.
+      if (query.trim() === activeEmbedQuery) {
+        setShowResultsDropdown(true);
+      } else {
+        setQuery(activeEmbedQuery);
       }
+      toast.info("Chọn một địa điểm trong kết quả tìm kiếm hoặc dán link Google Maps của địa điểm đó.");
     }
   }
 
@@ -1215,19 +1198,27 @@ export function MapPlacesTab({
   }
 
   async function handleReResolveSavedPlace() {
-    if (!selectedSaved?.google_maps_uri) return;
+    const url = normalizeGoogleMapsUrl(editSavedMapsLink);
+    if (!url) {
+      toast.error("Vui lòng nhập link Google Maps hợp lệ");
+      return;
+    }
+    savedPlaceResolveRef.current?.abort();
+    const request = new AbortController();
+    savedPlaceResolveRef.current = request;
+    const errorMessage = "Không lấy được tọa độ từ link này. Bạn có thể nhập vĩ độ và kinh độ thủ công.";
     try {
       setReResolvingSaved(true);
       const res = await fetch("/api/places/resolve-url", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: selectedSaved.google_maps_uri }),
+        body: JSON.stringify({ url }),
+        signal: request.signal,
       });
       const data = await res.json();
+      if (request.signal.aborted) return;
       if (!res.ok || !data?.place || !data.resolvedCoords) {
-        toast.error(
-          "Không tự lấy được tọa độ mới từ link này — bạn hãy dán tọa độ lat, lng trực tiếp nhé."
-        );
+        toast.error(data?.error ?? errorMessage);
         return;
       }
       const resolved = data.place as GooglePlaceCandidate;
@@ -1239,14 +1230,26 @@ export function MapPlacesTab({
       toast.success(
         `Đã tìm thấy tọa độ chính xác (${resolved.lat}, ${resolved.lng}) — bấm Lưu thay đổi!`
       );
+    } catch {
+      if (!request.signal.aborted) toast.error(errorMessage);
     } finally {
-      setReResolvingSaved(false);
+      if (!request.signal.aborted) {
+        savedPlaceResolveRef.current = null;
+        setReResolvingSaved(false);
+      }
     }
   }
 
   async function handleUpdateSavedPlace(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedSaved || !editSavedName.trim()) return;
+    if (!selectedSaved || !editSavedName.trim() || reResolvingSaved || updatingSavedPlace) return;
+    const mapsLink = editSavedMapsLink.trim();
+    const mapsUrl = normalizeGoogleMapsUrl(mapsLink);
+    const mapsLinkChanged = mapsLink !== (selectedSaved.google_maps_uri ?? "").trim();
+    if (mapsLinkChanged && mapsLink && !mapsUrl) {
+      toast.error("Vui lòng nhập link Google Maps hợp lệ");
+      return;
+    }
     const latNum = Number(editSavedLat);
     const lngNum = Number(editSavedLng);
     if (Number.isNaN(latNum) || Number.isNaN(lngNum)) {
@@ -1262,6 +1265,7 @@ export function MapPlacesTab({
           id: selectedSaved.id,
           name: editSavedName.trim(),
           address: editSavedAddress.trim() || null,
+          google_maps_uri: mapsLinkChanged ? mapsUrl : undefined,
           lat: latNum,
           lng: lngNum,
           category: editSavedCategory,
@@ -1273,13 +1277,15 @@ export function MapPlacesTab({
         toast.error(data.error ?? "Không thể cập nhật địa điểm");
         return;
       }
-      toast.success("Đã cập nhật thông tin & tọa độ địa điểm");
+      toast.success("Đã lưu thay đổi địa điểm");
       setSelectedSaved(data.place);
       if (activeMapPlace?.id === data.place.id) {
         setActiveMapPlace(data.place);
       }
       setEditingSavedPlace(false);
       await onPlacesChange();
+    } catch {
+      toast.error("Không thể lưu thay đổi địa điểm");
     } finally {
       setUpdatingSavedPlace(false);
     }
@@ -1397,8 +1403,14 @@ export function MapPlacesTab({
     </div>
   );
 
+  const routeKey = multiStopRoute
+    ? multiStopRoute.dayId ?? multiStopRoute.dayLabel ?? "custom-route"
+    : "place";
+  const canOptimizeRoute =
+    multiStopRoute !== null && multiStopRoute.stops.length <= MAX_ROUTE_API_STOPS;
+
   const renderMapCanvas = () =>
-    mapsApiKey ? (
+    mapsApiKey && !multiStopRoute ? (
       <div className="relative h-full w-full">
         <APIProvider apiKey={mapsApiKey}>
           <GoogleMap
@@ -1538,6 +1550,7 @@ export function MapPlacesTab({
       </div>
     ) : mapEngine === "google-embed" ? (
       <GoogleMapsEmbed
+        key={routeKey}
         query={embedFreeTextQuery}
         cid={displayedEmbedCid}
         googleMapsUri={displayedGoogleMapsUri}
@@ -1571,7 +1584,9 @@ export function MapPlacesTab({
         onMoveMultiStop={handleMoveMultiStop}
         onRemoveMultiStop={handleRemoveMultiStop}
         onAddPlaceToMultiStop={handleAddPlaceToMultiStop}
-        onOptimizeMultiStop={() => void handleOptimizeMultiStop()}
+        onOptimizeMultiStop={
+          canOptimizeRoute ? handleOptimizeMultiStop : undefined
+        }
         onApplyMultiStopToDay={() => void handleApplyMultiStopToDay()}
         onChangeMultiStopMode={(mode: GoogleDirectionMode) =>
           setMultiStopRoute((prev) => (prev ? { ...prev, mode } : prev))
@@ -1747,7 +1762,9 @@ export function MapPlacesTab({
         onMoveMultiStop={handleMoveMultiStop}
         onRemoveMultiStop={handleRemoveMultiStop}
         onAddPlaceToMultiStop={handleAddPlaceToMultiStop}
-        onOptimizeMultiStop={() => void handleOptimizeMultiStop()}
+        onOptimizeMultiStop={
+          canOptimizeRoute ? handleOptimizeMultiStop : undefined
+        }
         onApplyMultiStopToDay={() => void handleApplyMultiStopToDay()}
         onChangeMultiStopMode={(mode: GoogleDirectionMode) =>
           setMultiStopRoute((prev) => (prev ? { ...prev, mode } : prev))
@@ -2018,6 +2035,24 @@ export function MapPlacesTab({
                     className="mt-1 w-full rounded-xl border border-bamboo-200 bg-white px-3.5 py-2.5 text-sm text-bamboo-950"
                   />
                 </div>
+                <div>
+                  <label htmlFor="edit-saved-maps-link" className="text-xs font-semibold text-bamboo-600">
+                    Link Google Maps
+                  </label>
+                  <input
+                    id="edit-saved-maps-link"
+                    type="text"
+                    inputMode="url"
+                    value={editSavedMapsLink}
+                    onChange={(e) => {
+                      savedPlaceResolveRef.current?.abort();
+                      setReResolvingSaved(false);
+                      setEditSavedMapsLink(e.target.value);
+                    }}
+                    placeholder="Dán link Google Maps"
+                    className="mt-1 w-full rounded-xl border border-bamboo-200 bg-white px-3.5 py-2.5 text-sm text-bamboo-950"
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-xs font-semibold text-bamboo-600">
@@ -2046,13 +2081,13 @@ export function MapPlacesTab({
                     />
                   </div>
                 </div>
-                {selectedSaved.google_maps_uri && (
+                {editSavedMapsLink.trim() && (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     className="w-full"
-                    disabled={reResolvingSaved}
+                    disabled={reResolvingSaved || updatingSavedPlace}
                     onClick={() => void handleReResolveSavedPlace()}
                   >
                     {reResolvingSaved ? (
@@ -2112,11 +2147,11 @@ export function MapPlacesTab({
                   >
                     Hủy
                   </Button>
-                  <Button type="submit" disabled={updatingSavedPlace}>
+                  <Button type="submit" disabled={updatingSavedPlace || reResolvingSaved}>
                     {updatingSavedPlace ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      "Lưu tên mới"
+                      "Lưu thay đổi"
                     )}
                   </Button>
                 </div>
@@ -2141,6 +2176,8 @@ export function MapPlacesTab({
                       onClick={() => {
                         setEditSavedName(selectedSaved.name);
                         setEditSavedAddress(selectedSaved.address ?? "");
+                        setEditSavedMapsLink(selectedSaved.google_maps_uri ?? "");
+                        setReResolvingSaved(false);
                         setEditSavedLat(String(selectedSaved.lat));
                         setEditSavedLng(String(selectedSaved.lng));
                         setEditSavedCategory(selectedSaved.category);

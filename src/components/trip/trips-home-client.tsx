@@ -699,14 +699,14 @@ export function TripsHomeClient({
                               title={isPinned ? "Bỏ ghim Dự án" : "Ghim Dự án lên đầu trang"}
                               aria-label={isPinned ? `Bỏ ghim ${trip.name}` : `Ghim ${trip.name} lên đầu trang`}
                               aria-pressed={isPinned}
-                              className={`absolute top-2.5 right-2.5 z-10 flex h-11 min-w-[44px] items-center justify-center gap-1 rounded-none border-2 border-[#241d18] px-2 text-[11px] font-extrabold shadow-[2px_2px_0_#241d18] active:translate-y-[1px] transition cursor-pointer disabled:opacity-60 ${
+                              className={`absolute top-2.5 right-2.5 z-10 flex h-7 w-7 items-center justify-center gap-1 rounded-none border-2 border-[#241d18] text-[10px] font-extrabold shadow-[1px_1px_0_#241d18] transition before:absolute before:-inset-2 before:content-[''] active:translate-y-[1px] cursor-pointer disabled:opacity-60 sm:w-auto sm:px-1.5 ${
                                 isPinned
                                   ? "bg-[#f2c068] text-[#241d18] hover:bg-[#e5b254]"
                                   : "bg-[#fffdf7]/95 text-bamboo-800 hover:bg-[#f2c068] hover:text-[#241d18]"
                               }`}
                             >
                               <Pin
-                                className={`h-4 w-4 shrink-0 ${
+                                className={`h-3.5 w-3.5 shrink-0 ${
                                   isPinned ? "fill-current" : ""
                                 }`}
                               />

@@ -29,6 +29,8 @@ export interface OptimizeRouteResult<T extends RouteStop> {
   changed: boolean;
 }
 
+export const MAX_ROUTE_API_STOPS = 15;
+
 const EARTH_RADIUS_KM = 6371;
 // Hệ số đường bộ thực tế (đường phố Việt Nam / đồi núi Đà Lạt thường dài hơn đường chim bay ~1.28x)
 const ROAD_TORTUOSITY_FACTOR = 1.28;

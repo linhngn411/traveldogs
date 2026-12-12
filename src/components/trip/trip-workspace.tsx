@@ -7,7 +7,6 @@ import imageCompression from "browser-image-compression";
 import { Loader2 } from "lucide-react";
 import {
   Calendar as CalendarDays,
-  Camera,
   Check,
   ChevronLeft,
   Map as MapIcon,
@@ -44,8 +43,12 @@ import {
   setProjectBackdropScene,
 } from "@/components/pixel/lakeside-camp-scene";
 import { ItineraryTab } from "@/components/trip/itinerary-tab";
-import { MapPlacesTab } from "@/components/trip/map-places-tab";
+import {
+  MapPlacesTab,
+  type PlaceFocusRequest,
+} from "@/components/trip/map-places-tab";
 import { ExpensesTab } from "@/components/trip/expenses-tab";
+import { ReceiptFilePicker } from "@/components/trip/receipt-file-picker";
 import { MembersTab } from "@/components/trip/members-tab";
 import { TripCountdownInlineBadge } from "@/components/trip/trip-countdown";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
@@ -67,10 +70,12 @@ export function TripWorkspace({
   const [selectedDayId, setSelectedDayId] = useState<string>(
     initialData.days[0]?.id ?? ""
   );
-  const [focusPlaceRequest, setFocusPlaceRequest] = useState<{
-    placeId: string;
-    seq: number;
-  } | null>(null);
+  const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
+  const [focusPlaceRequest, setFocusPlaceRequest] =
+    useState<PlaceFocusRequest | null>(null);
+  const handlePlaceFocus = useCallback((request: PlaceFocusRequest) => {
+    setFocusPlaceRequest((current) => (current === request ? null : current));
+  }, []);
   const [directionRequest, setDirectionRequest] = useState<{
     destinationPlaceId: string;
     originPlaceId?: string | null;
@@ -161,9 +166,7 @@ export function TripWorkspace({
     }
     const sortedDays = [...data.days].sort((a, b) => a.day_index - b.day_index);
     return sortedDays.map((day) => {
-      const list = (itemsByDay.get(day.id) ?? []).sort(
-        (a, b) => a.sort_order - b.sort_order
-      );
+      const list = itemsByDay.get(day.id) ?? [];
       const stops: RouteStop[] = list
         .map((it) => {
           if (!it.place_id) return null;
@@ -191,15 +194,9 @@ export function TripWorkspace({
   // Danh sách hoạt động sắp theo ngày & thứ tự để chọn khi gắn chi phí
   const expenseActivityOptions = useMemo(() => {
     const dayById = new Map(data.days.map((d) => [d.id, d]));
-    const sortedItems = [...data.items].sort((a, b) => {
-      const dayA = dayById.get(a.day_id)?.day_index ?? 9999;
-      const dayB = dayById.get(b.day_id)?.day_index ?? 9999;
-      if (dayA !== dayB) return dayA - dayB;
-      return a.sort_order - b.sort_order;
-    });
     return [
       { value: "", label: "-- Không gắn hoạt động --" },
-      ...sortedItems.map((it) => {
+      ...data.items.map((it) => {
         const dayLabel = dayById.get(it.day_id)?.label ?? "Lịch trình";
         const timePart = it.start_time
           ? ` · ${formatTime24(it.start_time, it.start_time)}`
@@ -214,9 +211,13 @@ export function TripWorkspace({
 
   // Thứ tự các place_id theo đúng lịch trình (ngày tăng dần -> thứ tự hoạt động tăng dần)
   // Dùng để tự chọn "điểm liền trước -> điểm đang bấm chỉ đường"
-  const orderedItineraryPlaceIds = useMemo(
-    () => dayRouteGroups.flatMap((g) => g.stops.map((s) => s.id)),
+  const tripRouteStops = useMemo(
+    () => dayRouteGroups.flatMap((group) => group.stops),
     [dayRouteGroups]
+  );
+  const orderedItineraryPlaceIds = useMemo(
+    () => tripRouteStops.map((stop) => stop.id),
+    [tripRouteStops]
   );
 
   const refreshWorkspace = useCallback(async () => {
@@ -248,9 +249,7 @@ export function TripWorkspace({
     dayId: string,
     orderedItemIds: string[]
   ) {
-    const dayItemsSorted = data.items
-      .filter((it) => it.day_id === dayId)
-      .sort((a, b) => a.sort_order - b.sort_order);
+    const dayItemsSorted = data.items.filter((it) => it.day_id === dayId);
 
     const orderedSet = new Set(orderedItemIds);
     const byId = new Map(dayItemsSorted.map((it) => [it.id, it]));
@@ -441,15 +440,18 @@ export function TripWorkspace({
           note: itemNote.trim() || null,
         }),
       });
-      const resData = await res.json();
-      if (!res.ok) {
+      const resData = (await res.json()) as { item?: ItineraryItem | null; error?: string };
+      if (!res.ok || !resData.item) {
         toast.error(resData.error ?? "Không thể thêm hoạt động");
         return;
       }
 
+      const { item } = resData;
       toast.success("Đã thêm vào lịch trình!");
       setOpenAddItem(false);
-      setSelectedDayId(itemDayId);
+      setSelectedDayId(item.day_id);
+      setFocusedItemId(item.id);
+      setFocusPlaceRequest(item.place_id ? { placeId: item.place_id } : null);
       setActiveTab("itinerary");
       await refreshWorkspace();
     } finally {
@@ -610,8 +612,8 @@ export function TripWorkspace({
               className="lg:hidden py-1"
             />
 
-            {canEdit && (
-              <div className="hidden lg:flex items-center gap-2 mr-1">
+            <div className="hidden lg:flex items-center gap-2 mr-1">
+              {canEdit && (
                 <button
                   type="button"
                   onClick={() => triggerAddExpense()}
@@ -620,16 +622,19 @@ export function TripWorkspace({
                   <Receipt className="h-4 w-4 text-[#f2c068]" />
                   Ghi chi phí
                 </button>
-                <Button
-                  size="sm"
-                  variant="campfire"
-                  onClick={() => triggerAddActivity()}
-                >
-                  <Plus className="h-4 w-4" />
-                  Hoạt động
-                </Button>
-              </div>
-            )}
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="campfire"
+                disabled={!canEdit}
+                className="disabled:grayscale"
+                onClick={() => triggerAddActivity()}
+              >
+                <Plus className="h-4 w-4" />
+                Hoạt động
+              </Button>
+            </div>
 
             <span
               title={realtimeLive ? "Đang đồng bộ realtime" : "Đang kết nối"}
@@ -691,14 +696,13 @@ export function TripWorkspace({
               expenses={data.expenses}
               attachments={data.attachments}
               selectedDayId={selectedDayId}
-              focusedPlaceId={focusPlaceRequest?.placeId ?? null}
+              focusedItemId={focusedItemId}
+              tripRouteStops={tripRouteStops}
               onSelectDay={setSelectedDayId}
               onRefresh={refreshWorkspace}
-              onOpenPlaceOnMap={(placeId) => {
-                setFocusPlaceRequest((prev) => ({
-                  placeId,
-                  seq: (prev?.seq ?? 0) + 1,
-                }));
+              onOpenPlaceOnMap={(itemId, placeId) => {
+                setFocusedItemId(itemId);
+                setFocusPlaceRequest({ placeId });
                 if (typeof window !== "undefined" && window.innerWidth < 1024) {
                   setActiveTab("map");
                 }
@@ -709,10 +713,10 @@ export function TripWorkspace({
                   setActiveTab("map");
                 }
               }}
-              onOpenDayRoute={(day, stops) => {
+              onOpenRoute={(stops, day) => {
                 setMultiStopRequest({
-                  dayId: day.id,
-                  dayLabel: day.label,
+                  dayId: day?.id,
+                  dayLabel: day?.label ?? "toàn chuyến",
                   stops,
                 });
                 if (typeof window !== "undefined" && window.innerWidth < 1024) {
@@ -748,8 +752,8 @@ export function TripWorkspace({
                   orderedItineraryPlaceIds={orderedItineraryPlaceIds}
                   dayRouteGroups={dayRouteGroups}
                   activeDayId={selectedDayId}
-                  focusPlaceId={focusPlaceRequest?.placeId ?? null}
-                  focusPlaceSeq={focusPlaceRequest?.seq ?? 0}
+                  focusPlaceRequest={focusPlaceRequest}
+                  onPlaceFocusHandled={handlePlaceFocus}
                   directionRequest={directionRequest}
                   onDirectionHandled={() => setDirectionRequest(null)}
                   multiStopRequest={multiStopRequest}
@@ -848,103 +852,99 @@ export function TripWorkspace({
 
           {/* Nút FAB Lửa Trại Pixel trung tâm + Menu vòng cung bung các icon quanh dấu + */}
           <div className="relative flex justify-center">
-            {canEdit ? (
-              <>
-                {/* 3 icon bao quanh dấu + theo hình vòng cung (trái -74,-58 | giữa 0,-92 | phải +74,-58) */}
-                {(
-                  [
-                    {
-                      key: "activity",
-                      label: "Hoạt động",
-                      icon: CalendarDays,
-                      iconColor: "text-[#6b442a]",
-                      offset: "translate(calc(-50% - 76px), calc(-50% - 62px))",
-                      delay: "0ms",
-                      onClick: () => {
-                        setOpenQuickMenu(false);
-                        triggerAddActivity();
-                      },
-                    },
-                    {
-                      key: "expense",
-                      label: "Chi phí",
-                      icon: Receipt,
-                      iconColor: "text-[#b94e2a]",
-                      offset: "translate(-50%, calc(-50% - 96px))",
-                      delay: "40ms",
-                      onClick: () => {
-                        setOpenQuickMenu(false);
-                        triggerAddExpense();
-                      },
-                    },
-                    {
-                      key: "place",
-                      label: "Địa điểm",
-                      icon: MapIcon,
-                      iconColor: "text-[#2e5b45]",
-                      offset: "translate(calc(-50% + 76px), calc(-50% - 62px))",
-                      delay: "80ms",
-                      onClick: () => {
-                        setOpenQuickMenu(false);
-                        setActiveTab("map");
-                      },
-                    },
-                  ] as const
-                ).map((action) => {
-                  const Icon = action.icon;
-                  return (
-                    <button
-                      key={action.key}
-                      type="button"
-                      tabIndex={openQuickMenu ? 0 : -1}
-                      aria-label={action.label}
-                      onClick={action.onClick}
-                      style={{
-                        transform: openQuickMenu
-                          ? `${action.offset} scale(1)`
-                          : "translate(-50%, -50%) scale(0.35)",
-                        transitionDelay: openQuickMenu ? action.delay : "0ms",
-                      }}
-                      className={cn(
-                        "absolute left-1/2 top-1/2 flex flex-col items-center gap-1 transition-all duration-200 ease-out cursor-pointer",
-                        openQuickMenu
-                          ? "opacity-100 pointer-events-auto"
-                          : "opacity-0 pointer-events-none"
-                      )}
-                    >
-                      <span className="flex h-12 w-12 items-center justify-center rounded-none border-2 border-[#241d18] bg-[#fffdf7] shadow-[inset_2px_2px_0_#ffffff,inset_-2px_-2px_0_#dfd4be,3px_3px_0_#241d18] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none">
-                        <Icon className={cn("h-5 w-5", action.iconColor)} />
-                      </span>
-                      <span className="whitespace-nowrap border border-[#162920] bg-[#233d32] px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-[#f6f1e3] shadow-[2px_2px_0_#162920]">
-                        {action.label}
-                      </span>
-                    </button>
-                  );
-                })}
-
+            {canEdit && (
+              [
+                {
+                  key: "activity",
+                  label: "Hoạt động",
+                  icon: CalendarDays,
+                  iconColor: "text-[#6b442a]",
+                  offset: "translate(calc(-50% - 76px), calc(-50% - 62px))",
+                  delay: "0ms",
+                  onClick: () => {
+                    setOpenQuickMenu(false);
+                    triggerAddActivity();
+                  },
+                },
+                {
+                  key: "expense",
+                  label: "Chi phí",
+                  icon: Receipt,
+                  iconColor: "text-[#b94e2a]",
+                  offset: "translate(-50%, calc(-50% - 96px))",
+                  delay: "40ms",
+                  onClick: () => {
+                    setOpenQuickMenu(false);
+                    triggerAddExpense();
+                  },
+                },
+                {
+                  key: "place",
+                  label: "Địa điểm",
+                  icon: MapIcon,
+                  iconColor: "text-[#2e5b45]",
+                  offset: "translate(calc(-50% + 76px), calc(-50% - 62px))",
+                  delay: "80ms",
+                  onClick: () => {
+                    setOpenQuickMenu(false);
+                    setActiveTab("map");
+                  },
+                },
+              ] as const
+            ).map((action) => {
+              const Icon = action.icon;
+              return (
                 <button
+                  key={action.key}
                   type="button"
-                  onClick={() => setOpenQuickMenu((prev) => !prev)}
-                  aria-label={openQuickMenu ? "Đóng menu thêm nhanh" : "Thêm nhanh"}
-                  aria-expanded={openQuickMenu}
+                  tabIndex={openQuickMenu ? 0 : -1}
+                  aria-label={action.label}
+                  onClick={action.onClick}
+                  style={{
+                    transform: openQuickMenu
+                      ? `${action.offset} scale(1)`
+                      : "translate(-50%, -50%) scale(0.35)",
+                    transitionDelay: openQuickMenu ? action.delay : "0ms",
+                  }}
                   className={cn(
-                    "relative z-10 flex h-11 w-11 items-center justify-center rounded-none border-2 border-[#162920] transition-all duration-200 cursor-pointer active:translate-x-[2px] active:translate-y-[2px] active:shadow-none",
+                    "absolute left-1/2 top-1/2 flex flex-col items-center gap-1 transition-all duration-200 ease-out cursor-pointer",
                     openQuickMenu
-                      ? "bg-[#182d24] text-[#f2c068] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920]"
-                      : "bg-[#b94e2a] text-[#fffdf7] shadow-[inset_2px_2px_0_#dd724d,inset_-2px_-2px_0_#7d3117,2px_2px_0_#162920] hover:bg-[#9e3f20]"
+                      ? "opacity-100 pointer-events-auto"
+                      : "opacity-0 pointer-events-none"
                   )}
                 >
-                  <Plus
-                    className={cn(
-                      "h-5 w-5 transition-transform duration-200 ease-out",
-                      openQuickMenu && "rotate-45"
-                    )}
-                  />
+                  <span className="flex h-12 w-12 items-center justify-center rounded-none border-2 border-[#241d18] bg-[#fffdf7] shadow-[inset_2px_2px_0_#ffffff,inset_-2px_-2px_0_#dfd4be,3px_3px_0_#241d18] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none">
+                    <Icon className={cn("h-5 w-5", action.iconColor)} />
+                  </span>
+                  <span className="whitespace-nowrap border border-[#162920] bg-[#233d32] px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-[#f6f1e3] shadow-[2px_2px_0_#162920]">
+                    {action.label}
+                  </span>
                 </button>
-              </>
-            ) : (
-              <div className="h-11 w-11" />
-            )}
+              );
+            })}
+
+            <button
+              type="button"
+              disabled={!canEdit}
+              onClick={() => setOpenQuickMenu((prev) => !prev)}
+              aria-label={canEdit && openQuickMenu ? "Đóng menu thêm nhanh" : "Thêm nhanh"}
+              aria-expanded={canEdit && openQuickMenu}
+              className={cn(
+                "relative z-10 flex h-11 w-11 items-center justify-center rounded-none border-2 border-[#162920] transition-all duration-200 enabled:cursor-pointer enabled:active:translate-x-[2px] enabled:active:translate-y-[2px] enabled:active:shadow-none",
+                !canEdit
+                  ? "cursor-not-allowed bg-neutral-700 text-neutral-300"
+                  : openQuickMenu
+                    ? "bg-[#182d24] text-[#f2c068] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920]"
+                    : "bg-[#b94e2a] text-[#fffdf7] shadow-[inset_2px_2px_0_#dd724d,inset_-2px_-2px_0_#7d3117,2px_2px_0_#162920] hover:bg-[#9e3f20]"
+              )}
+            >
+              <Plus
+                className={cn(
+                  "h-5 w-5 transition-transform duration-200 ease-out",
+                  canEdit && openQuickMenu && "rotate-45"
+                )}
+              />
+            </button>
           </div>
 
           <button
@@ -1339,28 +1339,19 @@ export function TripWorkspace({
           </div>
 
           {/* Chụp / chọn ảnh hóa đơn ngay trong form */}
-          <div>
-            <label className="text-xs font-semibold text-bamboo-600">
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-bamboo-600">
               Ảnh hóa đơn / Bill chuyển khoản (tùy chọn)
-            </label>
-            <label className="mt-1.5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-bamboo-300 bg-bamboo-100/60 px-3 text-xs font-semibold text-bamboo-950 hover:bg-bamboo-100 cursor-pointer">
-              <Camera className="h-4 w-4" />
-              <span className="truncate">
-                {expReceiptFile
-                  ? `Đã chọn: ${expReceiptFile.name}`
-                  : "Chụp ảnh bill hoặc chọn từ thư viện"}
-              </span>
-              <input
-                type="file"
-                accept="image/*,application/pdf"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null;
-                  setExpReceiptFile(f);
-                }}
-              />
-            </label>
+            </p>
+            <ReceiptFilePicker
+              disabled={submittingExpense}
+              onSelect={setExpReceiptFile}
+            />
+            {expReceiptFile && (
+              <p role="status" className="break-words text-xs text-bamboo-700">
+                Đã chọn: {expReceiptFile.name}
+              </p>
+            )}
           </div>
 
           <div>
