@@ -232,7 +232,7 @@ export function TripWorkspace({
     initialData.members.map((m) => m.user_id)
   );
   const [expNote, setExpNote] = useState("");
-  const [expReceiptFile, setExpReceiptFile] = useState<File | null>(null);
+  const [expReceiptFiles, setExpReceiptFiles] = useState<File[]>([]);
   const [submittingExpense, setSubmittingExpense] = useState(false);
 
   const canEdit = data.myRole === "owner" || data.myRole === "editor";
@@ -652,7 +652,7 @@ export function TripWorkspace({
     setExpItemId(defaultItem?.id ?? "");
     setExpParticipants(data.members.map((m) => m.user_id));
     setExpNote("");
-    setExpReceiptFile(null);
+    setExpReceiptFiles([]);
     setOpenAddExpense(true);
   }
 
@@ -768,20 +768,24 @@ export function TripWorkspace({
         return;
       }
 
-      // Đẩy ảnh hóa đơn gốc vào hàng đợi tải ngầm lên Google Drive 2TB (không cần chờ nén)
-      if (expReceiptFile && resData.expense?.id) {
-        uploader.enqueueFiles([
-          {
-            file: expReceiptFile,
+      // Đẩy toàn bộ ảnh hóa đơn gốc vào hàng đợi tải ngầm lên Google Drive 2TB (không cần chờ nén)
+      if (expReceiptFiles.length > 0 && resData.expense?.id) {
+        uploader.enqueueFiles(
+          expReceiptFiles.map((file) => ({
+            file,
             kind: "receipt",
             expenseId: resData.expense.id,
             caption: expTitle.trim() || null,
             targetLabel: `Hóa đơn: ${expTitle.trim()}`,
-          },
-        ]);
+          }))
+        );
       }
 
-      toast.success("Đã ghi nhận chi phí!");
+      toast.success(
+        expReceiptFiles.length > 0
+          ? `Đã ghi nhận chi phí! Đang tải ${expReceiptFiles.length} ảnh hóa đơn...`
+          : "Đã ghi nhận chi phí!"
+      );
       setOpenAddExpense(false);
       setActiveTab("expenses");
       await refreshWorkspace();
@@ -1131,6 +1135,8 @@ export function TripWorkspace({
             onRefresh={refreshWorkspace}
             onOpenAddExpense={() => triggerAddExpense()}
             onEnqueueUpload={uploader.enqueueFiles}
+            onRetryUpload={uploader.retryJob}
+            onCancelUpload={uploader.removeJob}
           />
         )}
 
@@ -1760,14 +1766,16 @@ export function TripWorkspace({
               Ảnh hóa đơn / Bill chuyển khoản (tùy chọn)
             </p>
             <ReceiptFilePicker
+              multiple
               disabled={submittingExpense}
-              onSelect={setExpReceiptFile}
+              selectedFiles={expReceiptFiles}
+              onRemoveFile={(idx) =>
+                setExpReceiptFiles((prev) => prev.filter((_, i) => i !== idx))
+              }
+              onSelectFiles={(files) =>
+                setExpReceiptFiles((prev) => [...prev, ...files])
+              }
             />
-            {expReceiptFile && (
-              <p role="status" className="break-words text-xs text-bamboo-700">
-                Đã chọn: {expReceiptFile.name}
-              </p>
-            )}
           </div>
 
           <div>

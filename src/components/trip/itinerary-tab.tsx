@@ -81,6 +81,7 @@ import { VndInput } from "@/components/ui/vnd-input";
 import { MediaLightbox } from "@/components/trip/media-lightbox";
 import { ActivityMosaicOverlay } from "@/components/trip/media-mosaic-grid";
 import { MediaUploadSheet } from "@/components/trip/media-upload-sheet";
+import { PixelMediaImage } from "@/components/trip/pixel-media-image";
 import { UserDogAvatar } from "@/components/pixel/dog-avatars";
 import { getAttachmentMediaUrls } from "@/lib/media-url";
 import type { UploadJobInput } from "@/components/trip/upload-queue";
@@ -211,12 +212,6 @@ function ItineraryTimelineCard({
   isDragging?: boolean;
   dragHandle?: React.ReactNode;
 }) {
-  const [thumbLoaded, setThumbLoaded] = useState(false);
-
-  useEffect(() => {
-    setThumbLoaded(false);
-  }, [thumbnailUrl]);
-
   const meta = CATEGORY_META[item.type] ?? CATEGORY_META.other;
   const nodeTheme = TIMELINE_NODE_THEME[item.type] ?? TIMELINE_NODE_THEME.other;
   const hourlyDesc = hourlyWeather
@@ -287,34 +282,15 @@ function ItineraryTimelineCard({
           isDragging && "z-30 shadow-[5px_5px_0_#241d18] ring-2 ring-[#b94e2a] opacity-95"
         )}
       >
-        {/* Ảnh thumbnail tràn toàn bộ nền thẻ (skeleton + fade-in giống Gallery, không lớp phủ đen) */}
+        {/* Ảnh thumbnail tràn toàn bộ nền thẻ (dùng chung PixelMediaImage giống Gallery) */}
         {thumbnailUrl && (
-          <>
-            {!thumbLoaded && (
-              <div
-                aria-hidden="true"
-                className="pixel-skeleton pointer-events-none absolute inset-0 border-0"
-              />
-            )}
-            <img
-              ref={(el) => {
-                if (el && el.complete && el.naturalWidth > 0 && !thumbLoaded) {
-                  setThumbLoaded(true);
-                }
-              }}
-              src={thumbnailUrl}
-              alt={`Thumbnail ${item.title}`}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onLoad={() => setThumbLoaded(true)}
-              onError={() => setThumbLoaded(true)}
-              className={cn(
-                "pointer-events-none absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-300 group-hover/card:scale-[1.03]",
-                thumbLoaded ? "opacity-100" : "opacity-0"
-              )}
-            />
-          </>
+          <PixelMediaImage
+            src={thumbnailUrl}
+            alt={`Thumbnail ${item.title}`}
+            className="pointer-events-none absolute inset-0"
+            imgClassName="group-hover/card:scale-[1.03]"
+            fallback={<div className="h-full w-full bg-[#e7decb]" />}
+          />
         )}
 
         {/* Dải thao tác chỉ xuất hiện khi bật CHẾ ĐỘ CHỈNH SỬA */}

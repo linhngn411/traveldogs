@@ -10,11 +10,11 @@ import {
   Play,
   Plus,
   Video,
-  WarningDiamond as AlertTriangle,
 } from "pixelarticons/react";
 import type { Attachment } from "@/types/database";
 import { cn } from "@/lib/utils";
 import { getAttachmentMediaUrls } from "@/lib/media-url";
+import { PixelMediaImage } from "@/components/trip/pixel-media-image";
 
 function formatUploadedTimeDate(raw: string | null | undefined): string {
   if (!raw) return "";
@@ -83,7 +83,6 @@ function LazyMasonryTile({
   const tileRef = useRef<HTMLButtonElement | null>(null);
   const [inView, setInView] = useState(index < 4);
   const [isLoaded, setIsLoaded] = useState(false);
-  const [thumbBroken, setThumbBroken] = useState(false);
 
   useEffect(() => {
     if (inView) return;
@@ -118,53 +117,26 @@ function LazyMasonryTile({
         isLoaded ? "bg-[#161918]" : "bg-[#e7decb]"
       )}
     >
-      {media.thumbUrl && !thumbBroken ? (
-        <div
-          className={cn(
-            "relative w-full overflow-hidden",
-            !isLoaded && skeletonAspect
-          )}
-        >
-          {!isLoaded && (
-            <div
-              aria-hidden="true"
-              className="pixel-skeleton absolute inset-0 border-0"
-            />
-          )}
-          {inView && (
-            <img
-              ref={(el) => {
-                if (el && el.complete && el.naturalWidth > 0 && !isLoaded) {
-                  setIsLoaded(true);
-                }
-              }}
-              src={media.thumbUrl}
-              alt={att.caption || "Ảnh kỷ niệm"}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onLoad={() => setIsLoaded(true)}
-              onError={() => {
-                setThumbBroken(true);
-                setIsLoaded(true);
-              }}
-              className={cn(
-                "block w-full transition-[opacity,transform] duration-300 group-hover:scale-[1.03]",
-                isLoaded
-                  ? "h-auto opacity-100"
-                  : "absolute inset-0 h-full object-cover opacity-0"
-              )}
-            />
-          )}
-        </div>
-      ) : (
-        <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 bg-neutral-900 p-4 text-center text-white">
-          <Video className="h-6 w-6 text-[#f2c068]" />
-          <span className="text-[10px] font-bold leading-tight text-neutral-300">
-            {media.isVideo ? "Video" : "Tệp"}
-          </span>
-        </div>
-      )}
+      <PixelMediaImage
+        layout="natural"
+        inView={inView}
+        src={media.thumbUrl}
+        alt={att.caption || "Ảnh kỷ niệm"}
+        skeletonAspectClass={skeletonAspect}
+        uploadStatus={att.upload_status}
+        uploadProgress={att.upload_progress}
+        uploadError={att.upload_error}
+        imgClassName="group-hover:scale-[1.03]"
+        onLoadedChange={setIsLoaded}
+        fallback={
+          <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 bg-neutral-900 p-4 text-center text-white">
+            <Video className="h-6 w-6 text-[#f2c068]" />
+            <span className="text-[10px] font-bold leading-tight text-neutral-300">
+              {media.isVideo ? "Video" : "Tệp"}
+            </span>
+          </div>
+        }
+      />
 
       {/* Huy hiệu Video + nút Play */}
       {media.isVideo && !att.upload_status && (
@@ -179,33 +151,6 @@ function LazyMasonryTile({
             </span>
           </span>
         </>
-      )}
-
-      {/* Trạng thái đang upload nền trực tiếp trên ô */}
-      {att.upload_status && att.upload_status !== "error" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/60 p-1.5 text-center">
-          <span className="inline-flex items-center gap-1 border border-white/25 bg-black/70 px-1.5 py-0.5 text-[10px] font-extrabold text-[#f2c068] tabular-nums">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            {att.upload_status === "finalizing"
-              ? "Lưu..."
-              : `${att.upload_progress ?? 0}%`}
-          </span>
-          <div className="h-1 w-4/5 bg-white/20">
-            <div
-              className="h-full bg-[#f2c068] transition-all duration-150"
-              style={{
-                width: `${Math.max(8, att.upload_progress ?? 8)}%`,
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {att.upload_status === "error" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#7a2822]/80 p-1.5 text-center text-white">
-          <AlertTriangle className="h-5 w-5 text-[#f2c068]" />
-          <span className="text-[10px] font-extrabold">Lỗi tải</span>
-        </div>
       )}
 
       {/* Thời gian ở góc phải dưới (chỉ hiện sau khi ảnh load xong để không đè lên skeleton) */}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import type { UploadJobInput } from "@/components/trip/upload-queue";
@@ -52,6 +52,7 @@ import { CategoryIcon } from "@/components/ui/app-icons";
 import { UserDogAvatar } from "@/components/pixel/dog-avatars";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
 import { ReceiptFilePicker } from "@/components/trip/receipt-file-picker";
+import { PixelMediaImage } from "@/components/trip/pixel-media-image";
 
 interface SignedAttachment extends Attachment {
   signed_url: string | null;
@@ -72,6 +73,8 @@ interface ExpensesTabProps {
   onRefresh: () => Promise<void>;
   onOpenAddExpense: () => void;
   onEnqueueUpload?: (jobs: UploadJobInput[]) => void;
+  onRetryUpload?: (id: string) => void;
+  onCancelUpload?: (id: string) => void;
 }
 
 const FUND_QUICK_AMOUNTS = [500_000, 1_000_000, 1_500_000, 2_000_000];
@@ -123,6 +126,8 @@ export function ExpensesTab({
   onRefresh,
   onOpenAddExpense,
   onEnqueueUpload,
+  onRetryUpload,
+  onCancelUpload,
 }: ExpensesTabProps) {
   const [subTab, setSubTab] = useState<"list" | "fund" | "receipts">("list");
   const [signedAttachments, setSignedAttachments] = useState<SignedAttachment[]>([]);
@@ -134,6 +139,7 @@ export function ExpensesTab({
     id: string;
     url: string;
     caption: string;
+    canDelete?: boolean;
   } | null>(null);
   const [deletingReceiptId, setDeletingReceiptId] = useState<string | null>(
     null
@@ -187,10 +193,21 @@ export function ExpensesTab({
     }
   }
 
+  const prevPendingCountRef = useRef(pendingReceipts.length);
+
   useEffect(() => {
     void fetchSignedAttachments();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tripId, expenses.length, attachmentsCount]);
+
+  useEffect(() => {
+    const prev = prevPendingCountRef.current;
+    prevPendingCountRef.current = pendingReceipts.length;
+    if (pendingReceipts.length < prev) {
+      void fetchSignedAttachments();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingReceipts.length]);
 
   const receiptAttachments = useMemo<SignedAttachment[]>(() => {
     const pendingMapped: SignedAttachment[] = pendingReceipts.map((att) => ({
@@ -227,6 +244,15 @@ export function ExpensesTab({
 
   const attachmentsByExpenseId = useMemo(() => {
     const map = new Map<string, SignedAttachment[]>();
+    for (const att of pendingReceipts) {
+      if (!att.expense_id) continue;
+      const arr = map.get(att.expense_id) ?? [];
+      arr.push({
+        ...att,
+        signed_url: att.local_preview_url ?? null,
+      });
+      map.set(att.expense_id, arr);
+    }
     for (const att of signedAttachments) {
       if (!att.expense_id) continue;
       const arr = map.get(att.expense_id) ?? [];
@@ -234,7 +260,7 @@ export function ExpensesTab({
       map.set(att.expense_id, arr);
     }
     return map;
-  }, [signedAttachments]);
+  }, [pendingReceipts, signedAttachments]);
 
   function getName(userId: string) {
     return memberById.get(userId)?.profile?.display_name ?? "Thành viên";
@@ -363,47 +389,64 @@ export function ExpensesTab({
     }
   }
 
-  async function handleUploadReceiptForExpense(
-    file: File,
+  async function handleUploadReceiptsForExpense(
+    files: File[],
     expenseId: string | null,
     kind: "receipt" | "photo" = "receipt"
   ) {
+    if (files.length === 0) return;
+
     // Ưu tiên đẩy vào hàng đợi tải nền (không nén ảnh, lưu bản gốc lên Google Drive)
     if (onEnqueueUpload) {
       const targetExpense = expenseId
         ? expenses.find((e) => e.id === expenseId)
         : null;
-      onEnqueueUpload([
-        {
+      onEnqueueUpload(
+        files.map((file) => ({
           file,
           kind,
           expenseId,
           caption: targetExpense?.title ?? null,
           targetLabel: targetExpense ? `Hóa đơn: ${targetExpense.title}` : "Kho hóa đơn",
-        },
-      ]);
+        }))
+      );
+      toast.info(
+        files.length > 1
+          ? `Đang tải ${files.length} ảnh hóa đơn lên...`
+          : "Đang tải ảnh hóa đơn lên..."
+      );
       return;
     }
 
     try {
       setUploadingReceipt(true);
-      const formData = new FormData();
-      formData.append("file", file);
-      if (expenseId) formData.append("expense_id", expenseId);
-      formData.append("kind", kind);
+      let uploadedCount = 0;
+      for (const file of files) {
+        const formData = new FormData();
+        formData.append("file", file);
+        if (expenseId) formData.append("expense_id", expenseId);
+        formData.append("kind", kind);
 
-      const res = await fetch(`/api/trips/${tripId}/attachments`, {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error ?? "Tải ảnh hóa đơn thất bại");
-        return;
+        const res = await fetch(`/api/trips/${tripId}/attachments`, {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          toast.error(data.error ?? "Tải ảnh hóa đơn thất bại");
+          continue;
+        }
+        uploadedCount += 1;
       }
 
-      toast.success("Đã lưu hóa đơn gốc!");
-      await Promise.all([fetchSignedAttachments(), onRefresh()]);
+      if (uploadedCount > 0) {
+        toast.success(
+          uploadedCount > 1
+            ? `Đã lưu ${uploadedCount} hóa đơn gốc!`
+            : "Đã lưu hóa đơn gốc!"
+        );
+        await Promise.all([fetchSignedAttachments(), onRefresh()]);
+      }
     } catch {
       toast.error("Không thể xử lý tệp này");
     } finally {
@@ -441,6 +484,37 @@ export function ExpensesTab({
   const selectedExpenseLive = selectedExpense
     ? expenses.find((e) => e.id === selectedExpense.id) ?? selectedExpense
     : null;
+
+  const activePendingReceipts = useMemo(
+    () =>
+      pendingReceipts.filter(
+        (p) => Boolean(p.upload_status && p.upload_status !== "error")
+      ),
+    [pendingReceipts]
+  );
+
+  const selectedExpensePending = useMemo(
+    () =>
+      selectedExpenseLive
+        ? activePendingReceipts.filter(
+            (p) => p.expense_id === selectedExpenseLive.id
+          )
+        : [],
+    [activePendingReceipts, selectedExpenseLive]
+  );
+
+  const isUploadingAnyReceipt =
+    uploadingReceipt || activePendingReceipts.length > 0;
+  const isUploadingSelectedExpense =
+    uploadingReceipt || selectedExpensePending.length > 0;
+
+  function formatUploadLabel(pendingList: Attachment[]): string {
+    const first = pendingList[0];
+    if (!first) return "Đang tải lên...";
+    if (first.upload_status === "finalizing") return "Đang lưu hóa đơn...";
+    if (first.upload_status === "queued") return "Đang chuẩn bị...";
+    return `Đang tải ${first.upload_progress ?? 0}%...`;
+  }
 
   const hasFundPool = fundSummary.totalContributedVnd > 0;
   const isFundDeficit = fundSummary.fundRemainingVnd < 0;
@@ -750,14 +824,31 @@ export function ExpensesTab({
               {canEdit && (
                 <div className="space-y-2">
                   <ReceiptFilePicker
-                    disabled={uploadingReceipt}
-                    onSelect={(file) => void handleUploadReceiptForExpense(file, null)}
+                    multiple
+                    disabled={isUploadingAnyReceipt}
+                    loading={isUploadingAnyReceipt}
+                    loadingLabel={formatUploadLabel(activePendingReceipts)}
+                    onSelectFiles={(files) =>
+                      void handleUploadReceiptsForExpense(files, null)
+                    }
                   />
-                  {uploadingReceipt && (
-                    <p role="status" className="flex items-center gap-2 text-xs text-bamboo-700">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Đang tải lên...
-                    </p>
+                  {isUploadingAnyReceipt && (
+                    <div
+                      role="status"
+                      className="pixel-slot flex items-center justify-between gap-2 px-3 py-2 text-xs font-bold text-bamboo-950"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#b94e2a]" />
+                        <span>{formatUploadLabel(activePendingReceipts)}</span>
+                      </span>
+                      {activePendingReceipts[0] && (
+                        <span className="font-pixel text-base leading-none tabular-nums text-[#2f5d73]">
+                          {activePendingReceipts[0].upload_status === "finalizing"
+                            ? "99%"
+                            : `${activePendingReceipts[0].upload_progress ?? 0}%`}
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -777,36 +868,49 @@ export function ExpensesTab({
                       key={att.id}
                       className="pixel-panel-sm group relative overflow-hidden"
                     >
-                      {att.signed_url && att.mime_type?.startsWith("image/") ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            att.signed_url &&
-                            !att.upload_status &&
-                            setLightboxReceipt({
-                              id: att.id,
-                              url: att.signed_url,
-                              caption:
-                                att.caption ||
-                                (att.kind === "receipt" ? "Hóa đơn" : "Hình ảnh"),
-                            })
-                          }
-                          className="relative block aspect-square w-full overflow-hidden cursor-pointer"
-                        >
-                          <img
+                      {(att.signed_url && att.mime_type?.startsWith("image/")) ||
+                      att.upload_status ? (
+                        <div className="relative aspect-square w-full overflow-hidden">
+                          <PixelMediaImage
                             src={att.signed_url}
                             alt={att.caption ?? "Hóa đơn"}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover group-hover:scale-105 transition"
+                            uploadStatus={att.upload_status}
+                            uploadProgress={att.upload_progress}
+                            uploadError={att.upload_error}
+                            onRetryUpload={
+                              onRetryUpload ? () => onRetryUpload(att.id) : undefined
+                            }
+                            onCancelUpload={
+                              onCancelUpload ? () => onCancelUpload(att.id) : undefined
+                            }
+                            imgClassName="group-hover:scale-105"
+                            fallback={
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#e7decb] text-bamboo-700">
+                                <Receipt className="h-7 w-7" />
+                                <span className="max-w-full truncate px-2 text-center text-[11px] font-bold">
+                                  {att.caption || "Hóa đơn"}
+                                </span>
+                              </div>
+                            }
                           />
-                          {att.upload_status && (
-                            <span className="absolute inset-0 flex items-center justify-center bg-[#141a17]/65 text-[11px] font-extrabold text-[#f2c068] tabular-nums">
-                              {att.upload_status === "error"
-                                ? "Lỗi tải"
-                                : `Đang tải ${att.upload_progress ?? 0}%`}
-                            </span>
+                          {att.upload_status !== "error" && att.signed_url && (
+                            <button
+                              type="button"
+                              aria-label={`Xem ${att.caption || "hóa đơn"}`}
+                              onClick={() =>
+                                setLightboxReceipt({
+                                  id: att.id,
+                                  url: att.signed_url!,
+                                  caption:
+                                    att.caption ||
+                                    (att.kind === "receipt" ? "Hóa đơn" : "Hình ảnh"),
+                                  canDelete: !att.upload_status,
+                                })
+                              }
+                              className="absolute inset-0 z-10 cursor-pointer"
+                            />
                           )}
-                        </button>
+                        </div>
                       ) : (
                         <a
                           href={att.signed_url ?? "#"}
@@ -823,7 +927,7 @@ export function ExpensesTab({
                           {att.caption ||
                             (att.kind === "receipt" ? "Hóa đơn" : "Hình ảnh")}
                         </span>
-                        {canEdit && (
+                        {canEdit && !att.upload_status && (
                           <button
                             type="button"
                             onClick={() =>
@@ -1424,31 +1528,52 @@ export function ExpensesTab({
               <div className="grid grid-cols-2 gap-2">
                 {(attachmentsByExpenseId.get(selectedExpenseLive.id) ?? []).map(
                   (att) =>
-                    att.signed_url && (
+                    (att.signed_url || att.upload_status) && (
                       <div
                         key={att.id}
-                        className="relative aspect-square overflow-hidden border-2 border-[#241d18] bg-[#161918]"
+                        className="group relative aspect-square overflow-hidden border-2 border-[#241d18] bg-[#161918]"
                       >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLightboxReceipt({
-                              id: att.id,
-                              url: att.signed_url!,
-                              caption:
-                                att.caption ||
-                                `Hóa đơn · ${selectedExpenseLive.title}`,
-                            })
+                        <PixelMediaImage
+                          src={att.signed_url}
+                          alt="Hóa đơn"
+                          uploadStatus={att.upload_status}
+                          uploadProgress={att.upload_progress}
+                          uploadError={att.upload_error}
+                          onRetryUpload={
+                            onRetryUpload ? () => onRetryUpload(att.id) : undefined
                           }
-                          className="h-full w-full cursor-pointer"
-                        >
-                          <img
-                            src={att.signed_url}
-                            alt="Hóa đơn"
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
+                          onCancelUpload={
+                            onCancelUpload ? () => onCancelUpload(att.id) : undefined
+                          }
+                          imgClassName="group-hover:scale-[1.03]"
+                          fallback={
+                            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#e7decb] text-bamboo-700">
+                              <Receipt className="h-7 w-7" />
+                              <span className="max-w-full truncate px-2 text-center text-[11px] font-bold">
+                                {att.caption || "Hóa đơn"}
+                              </span>
+                            </div>
+                          }
+                        />
+
+                        {att.upload_status !== "error" && att.signed_url && (
+                          <button
+                            type="button"
+                            aria-label={`Xem hóa đơn ${selectedExpenseLive.title}`}
+                            onClick={() =>
+                              setLightboxReceipt({
+                                id: att.id,
+                                url: att.signed_url!,
+                                caption:
+                                  att.caption ||
+                                  `Hóa đơn · ${selectedExpenseLive.title}`,
+                                canDelete: !att.upload_status,
+                              })
+                            }
+                            className="absolute inset-0 z-10 cursor-pointer"
                           />
-                        </button>
+                        )}
+
                         {canEdit && !att.upload_status && (
                           <button
                             type="button"
@@ -1472,7 +1597,7 @@ export function ExpensesTab({
                             }}
                             aria-label="Xóa ảnh hóa đơn"
                             title="Xóa ảnh hóa đơn"
-                            className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center border-2 border-[#241d18] bg-[#b44c43] text-white shadow-[1px_1px_0_#241d18] hover:bg-[#993d35] cursor-pointer disabled:opacity-50"
+                            className="absolute right-1.5 top-1.5 z-20 flex h-7 w-7 items-center justify-center border-2 border-[#241d18] bg-[#b44c43] text-white shadow-[1px_1px_0_#241d18] hover:bg-[#993d35] cursor-pointer disabled:opacity-50"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1485,14 +1610,46 @@ export function ExpensesTab({
               {canEdit && (
                 <div className="space-y-2">
                   <ReceiptFilePicker
-                    disabled={uploadingReceipt}
-                    onSelect={(file) => void handleUploadReceiptForExpense(file, selectedExpenseLive.id)}
+                    multiple
+                    disabled={isUploadingSelectedExpense}
+                    loading={isUploadingSelectedExpense}
+                    loadingLabel={formatUploadLabel(selectedExpensePending)}
+                    onSelectFiles={(files) =>
+                      void handleUploadReceiptsForExpense(files, selectedExpenseLive.id)
+                    }
                   />
-                  {uploadingReceipt && (
-                    <p role="status" className="flex items-center gap-2 text-xs text-bamboo-700">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Đang tải lên...
-                    </p>
+                  {isUploadingSelectedExpense && (
+                    <div
+                      role="status"
+                      className="pixel-slot space-y-1.5 px-3 py-2 text-xs font-bold text-bamboo-950"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2">
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#b94e2a]" />
+                          <span>{formatUploadLabel(selectedExpensePending)}</span>
+                        </span>
+                        {selectedExpensePending[0] && (
+                          <span className="font-pixel text-base leading-none tabular-nums text-[#2f5d73]">
+                            {selectedExpensePending[0].upload_status === "finalizing"
+                              ? "99%"
+                              : `${selectedExpensePending[0].upload_progress ?? 0}%`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="h-2 w-full border-2 border-[#241d18] bg-[#e7decb]">
+                        <div
+                          className="h-full bg-[#2e5b45] transition-all duration-150"
+                          style={{
+                            width: `${Math.max(
+                              10,
+                              selectedExpensePending[0]?.upload_status === "finalizing"
+                                ? 98
+                                : (selectedExpensePending[0]?.upload_progress ?? 15)
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
@@ -1542,7 +1699,7 @@ export function ExpensesTab({
                 {lightboxReceipt.caption}
               </p>
               <div className="flex shrink-0 items-center gap-2">
-                {canEdit && (
+                {canEdit && lightboxReceipt.canDelete !== false && (
                   <button
                     type="button"
                     disabled={deletingReceiptId === lightboxReceipt.id}

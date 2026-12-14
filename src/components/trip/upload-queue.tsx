@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import type { Attachment } from "@/types/database";
 import { inferMimeTypeFromFile } from "@/lib/media-url";
 
@@ -243,9 +244,17 @@ export function useBackgroundUploader(
         // Chờ workspace tải xong bản ghi thật từ DB trước khi gỡ object tạm để chuyển mượt không nháy
         await onFileUploadedRef.current();
         removeJob(job.id);
+        if (job.kind === "receipt") {
+          toast.success(
+            job.caption
+              ? `Đã lưu ảnh hóa đơn "${job.caption}"!`
+              : "Đã lưu ảnh hóa đơn!"
+          );
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Tải lên thất bại";
         updateJob(job.id, { status: "error", error: msg });
+        toast.error(msg);
       } finally {
         activeIdsRef.current.delete(job.id);
         pumpQueueRef.current();
