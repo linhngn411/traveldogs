@@ -69,6 +69,7 @@ export async function POST(
   const storagePath = await saveAttachment(tripId, mimeType, buffer, {
     fileName: `thumbnail-${Date.now()}-${file.name}`,
     tripName: trip.name,
+    folder: "gallery",
   });
 
   const driveFileId = extractDriveFileId(storagePath);
