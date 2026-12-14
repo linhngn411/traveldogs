@@ -41,7 +41,12 @@ export function BottomSheet({
     if (!isDesktop || !open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (document.querySelector("[data-pixel-select-menu]")) return;
+        if (
+          document.querySelector("[data-pixel-select-menu]") ||
+          document.querySelector("[data-top-layer-modal]")
+        ) {
+          return;
+        }
         onOpenChange(false);
       }
     };
@@ -53,7 +58,7 @@ export function BottomSheet({
     if (!open) return null;
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-[#141a17]/60 p-4"
+        className="fixed inset-0 z-[500] flex items-center justify-center bg-[#141a17]/60 p-4"
         onClick={() => onOpenChange(false)}
       >
         <div
@@ -110,22 +115,28 @@ export function BottomSheet({
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-50 bg-[#141a17]/60" />
+        <Drawer.Overlay className="fixed inset-0 z-[500] bg-[#141a17]/60" />
         <Drawer.Content
           onPointerDownOutside={(e) => {
             const target = e.target as HTMLElement | null;
-            if (target?.closest?.("[data-pixel-select-menu]")) {
+            if (
+              target?.closest?.("[data-pixel-select-menu]") ||
+              target?.closest?.("[data-top-layer-modal]")
+            ) {
               e.preventDefault();
             }
           }}
           onInteractOutside={(e) => {
             const target = e.target as HTMLElement | null;
-            if (target?.closest?.("[data-pixel-select-menu]")) {
+            if (
+              target?.closest?.("[data-pixel-select-menu]") ||
+              target?.closest?.("[data-top-layer-modal]")
+            ) {
               e.preventDefault();
             }
           }}
           className={cn(
-            "fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-lg flex-col rounded-none bg-[#fffdf7] shadow-[0_-4px_0_#241d18] outline-none border-t-[3px] border-x-[3px] border-[#241d18]",
+            "fixed inset-x-0 bottom-0 z-[500] mx-auto flex max-h-[92dvh] w-full max-w-lg flex-col rounded-none bg-[#fffdf7] shadow-[0_-4px_0_#241d18] outline-none border-t-[3px] border-x-[3px] border-[#241d18]",
             className
           )}
         >

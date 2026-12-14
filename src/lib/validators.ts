@@ -82,7 +82,7 @@ export const registerViaInviteSchema = z.object({
 export const createTripSchema = z.object({
   name: z.string().trim().min(1, "Vui lòng nhập tên chuyến đi").max(120),
   emoji: z.string().trim().min(1).max(24).default("trees"),
-  thumbnail: z.string().trim().max(120).optional().nullable(),
+  thumbnail: z.string().trim().max(600).optional().nullable(),
   description: z.string().trim().max(500).optional().nullable(),
   start_date: z
     .string()

@@ -38,6 +38,13 @@ interface OsrmRouteResponse {
       type?: string;
       coordinates?: Array<[number, number]>;
     };
+    legs?: Array<{
+      steps?: Array<{
+        geometry?: {
+          coordinates?: Array<[number, number]>;
+        };
+      }>;
+    }>;
   }>;
 }
 
@@ -46,6 +53,7 @@ async function fetchOsrmGeometry(
   mode: "d" | "w" | "r"
 ): Promise<{
   coordinates: Array<[number, number]>; // [lat, lng]
+  legGeometries: Array<Array<[number, number]>>; // mỗi chặng i -> i+1
   distanceKm: number;
   durationMin: number;
   source: "osrm";
@@ -54,7 +62,7 @@ async function fetchOsrmGeometry(
   const profiles = mode === "w" ? ["foot", "driving"] : ["driving"];
 
   for (const profile of profiles) {
-    const url = `https://router.project-osrm.org/route/v1/${profile}/${coords}?overview=full&geometries=geojson`;
+    const url = `https://router.project-osrm.org/route/v1/${profile}/${coords}?overview=full&geometries=geojson&steps=true`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
     try {
@@ -84,8 +92,33 @@ async function fetchOsrmGeometry(
           mode === "w" && profile !== "foot"
             ? Math.max(1, Math.round((distanceKm / 4.8) * 60))
             : Math.max(1, Math.round(route.duration / 60));
+
+        const legGeometries: Array<Array<[number, number]>> = (
+          route.legs ?? []
+        ).map((leg, legIdx) => {
+          const pts: Array<[number, number]> = [];
+          for (const step of leg.steps ?? []) {
+            for (const [lng, lat] of step.geometry?.coordinates ?? []) {
+              const prev = pts[pts.length - 1];
+              if (!prev || prev[0] !== lat || prev[1] !== lng) {
+                pts.push([lat, lng]);
+              }
+            }
+          }
+          if (pts.length >= 2) return pts;
+          const a = stops[legIdx];
+          const b = stops[legIdx + 1];
+          return a && b
+            ? [
+                [a.lat, a.lng],
+                [b.lat, b.lng],
+              ]
+            : [];
+        });
+
         return {
           coordinates: rawCoords.map(([lng, lat]) => [lat, lng]),
+          legGeometries,
           distanceKm,
           durationMin,
           source: "osrm",
@@ -205,6 +238,7 @@ export async function POST(request: Request) {
 
   if (!optimize) {
     let geometry: Array<[number, number]> | undefined;
+    let legGeometries: Array<Array<[number, number]>> | undefined;
     let routeDistanceKm: number | undefined;
     let routeDurationMin: number | undefined;
     let geometrySource: "osrm" | "estimate" | undefined;
@@ -213,11 +247,16 @@ export async function POST(request: Request) {
       const geo = await fetchOsrmGeometry(stops, mode);
       if (geo) {
         geometry = geo.coordinates;
+        legGeometries = geo.legGeometries;
         routeDistanceKm = geo.distanceKm;
         routeDurationMin = geo.durationMin;
         geometrySource = "osrm";
       } else {
         geometry = stops.map((s) => [s.lat, s.lng]);
+        legGeometries = stops.slice(0, -1).map((s, i) => [
+          [s.lat, s.lng],
+          [stops[i + 1].lat, stops[i + 1].lng],
+        ]);
         routeDistanceKm = currentMetrics.totalDistanceKm;
         routeDurationMin =
           mode === "w"
@@ -231,7 +270,13 @@ export async function POST(request: Request) {
       stops,
       metrics: currentMetrics,
       ...(includeGeometry
-        ? { geometry, routeDistanceKm, routeDurationMin, geometrySource }
+        ? {
+            geometry,
+            legGeometries,
+            routeDistanceKm,
+            routeDurationMin,
+            geometrySource,
+          }
         : {}),
     });
   }

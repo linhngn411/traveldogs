@@ -17,6 +17,7 @@ import {
   UserMinus,
   UserPlus,
 } from "lucide-react";
+import { Upload } from "pixelarticons/react";
 import type {
   SystemRole,
   Trip,
@@ -30,12 +31,14 @@ import { PixelSelect } from "@/components/ui/pixel-select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { VndInput } from "@/components/ui/vnd-input";
+import { PixelDateInput } from "@/components/ui/pixel-date-input";
 import { TRIP_ICON_CHOICES } from "@/components/ui/app-icons";
 import {
+  TripPixelThumbnail,
   TripThumbnailPicker,
+  isCustomThumbnailUrl,
   resolveTripScene,
   setProjectBackdropScene,
-  type CampSceneId,
 } from "@/components/pixel/lakeside-camp-scene";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
 import { startNavigationLoading } from "@/components/ui/pixel-navigation-loader";
@@ -82,15 +85,18 @@ export function MembersTab({
   const [pickRole, setPickRole] = useState<"editor" | "viewer">("editor");
   const [assigning, setAssigning] = useState(false);
 
-  // Edit trip settings (tên, ngày đi/về, ngân sách, biểu tượng & thumbnail nền)
+  // Edit trip settings (tên, ngày đi/về, ngân sách, biểu tượng & thumbnail)
   const [editName, setEditName] = useState(trip.name);
   const [editStartDate, setEditStartDate] = useState(trip.start_date ?? "");
   const [editEndDate, setEditEndDate] = useState(trip.end_date ?? "");
   const [editBudget, setEditBudget] = useState(trip.budget_vnd);
   const [editEmoji, setEditEmoji] = useState(trip.emoji || "tent");
-  const [editThumbnail, setEditThumbnail] = useState<CampSceneId>(
-    resolveTripScene(trip.thumbnail, trip.emoji).id
+  const [editThumbnail, setEditThumbnail] = useState<string>(() =>
+    isCustomThumbnailUrl(trip.thumbnail)
+      ? trip.thumbnail!.trim()
+      : resolveTripScene(trip.thumbnail, trip.emoji).id
   );
+  const [uploadingThumbnail, setUploadingThumbnail] = useState(false);
   const [savingTrip, setSavingTrip] = useState(false);
   const [deletingTrip, setDeletingTrip] = useState(false);
   const [confirmState, setConfirmState] = useState<{
@@ -106,7 +112,11 @@ export function MembersTab({
     setEditEndDate(trip.end_date ?? "");
     setEditBudget(trip.budget_vnd);
     setEditEmoji(trip.emoji || "tent");
-    setEditThumbnail(resolveTripScene(trip.thumbnail, trip.emoji).id);
+    setEditThumbnail(
+      isCustomThumbnailUrl(trip.thumbnail)
+        ? trip.thumbnail!.trim()
+        : resolveTripScene(trip.thumbnail, trip.emoji).id
+    );
   }, [
     trip.name,
     trip.start_date,
@@ -274,6 +284,35 @@ export function MembersTab({
     }
   }
 
+  async function handleUploadThumbnail(file: File) {
+    try {
+      setUploadingThumbnail(true);
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/trips/${trip.id}/thumbnail`, {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.thumbnail) {
+        toast.error(data?.error ?? "Không thể tải ảnh thumbnail lên");
+        return;
+      }
+      setEditThumbnail(data.thumbnail);
+      setProjectBackdropScene(data.thumbnail);
+      showAchievementToast({
+        heading: "Đã đạt thành tựu!",
+        title: "Đã cập nhật ảnh bìa Dự án!",
+        subtitle: editName.trim() || trip.name,
+        thumbnailSrc: data.thumbnail,
+        variant: "goal",
+      });
+      await onRefresh();
+    } finally {
+      setUploadingThumbnail(false);
+    }
+  }
+
   async function handleSaveTrip(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -295,12 +334,15 @@ export function MembersTab({
         return;
       }
       setProjectBackdropScene(editThumbnail);
+      const isCustom = isCustomThumbnailUrl(editThumbnail);
       const savedScene = resolveTripScene(editThumbnail, editEmoji);
       showAchievementToast({
         heading: "Đã đạt thành tựu!",
         title: "Cập nhật Dự án thành công",
-        subtitle: `${editName.trim() || trip.name} · Nền ${savedScene.label}`,
-        thumbnailSrc: savedScene.image,
+        subtitle: isCustom
+          ? `${editName.trim() || trip.name} · Ảnh bìa riêng`
+          : `${editName.trim() || trip.name} · ${savedScene.label}`,
+        thumbnailSrc: isCustom ? editThumbnail : savedScene.image,
       });
       await onRefresh();
     } finally {
@@ -661,20 +703,55 @@ export function MembersTab({
                 <h2 className="font-pixel text-2xl leading-none text-bamboo-950">
                   Cài đặt Dự án
                 </h2>
-                <p className="text-[11px] text-bamboo-600 mt-1">
-                  Thumbnail được chọn cũng sẽ làm hình nền mờ khi mở Dự án này.
-                </p>
               </div>
 
-              <div>
-                <label className="text-xs font-semibold text-bamboo-600 block mb-1.5">
-                  Thumbnail &amp; Hình nền Dự án
-                </label>
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-bamboo-600">
+                    Thumbnail Dự án
+                  </label>
+                  <label
+                    className={`inline-flex h-8 items-center gap-1.5 border-2 border-[#241d18] bg-[#b94e2a] px-2.5 text-xs font-extrabold text-[#fffdf7] shadow-[2px_2px_0_#241d18] transition ${
+                      uploadingThumbnail
+                        ? "opacity-60 cursor-wait"
+                        : "hover:bg-[#9e3f20] active:translate-y-[1px] cursor-pointer"
+                    }`}
+                  >
+                    {uploadingThumbnail ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {uploadingThumbnail ? "Đang tải..." : "Tải ảnh lên"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingThumbnail}
+                      className="sr-only"
+                      onChange={(e) => {
+                        const file = e.currentTarget.files?.[0];
+                        e.currentTarget.value = "";
+                        if (file) void handleUploadThumbnail(file);
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {/* Khung xem trước Thumbnail hiện tại (ảnh upload riêng hoặc cảnh Pixel) */}
+                <div className="overflow-hidden border-2 border-[#241d18] shadow-[2px_2px_0_#241d18]">
+                  <TripPixelThumbnail
+                    thumbnail={editThumbnail}
+                    icon={editEmoji}
+                    className="h-32 border-b-0"
+                  />
+                </div>
+
                 <TripThumbnailPicker
-                  value={editThumbnail}
+                  value={isCustomThumbnailUrl(editThumbnail) ? null : editThumbnail}
                   onChange={(sceneId) => {
                     setEditThumbnail(sceneId);
-                    // Xem trước trực tiếp ngay trên nền trang khi bấm chọn
                     setProjectBackdropScene(sceneId);
                   }}
                 />
@@ -715,28 +792,35 @@ export function MembersTab({
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <div>
+                <div className="min-w-0">
                   <label className="text-xs font-semibold text-bamboo-600">
                     Ngày đi
                   </label>
-                  <input
-                    type="date"
-                    value={editStartDate}
-                    onChange={(e) => setEditStartDate(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-bamboo-200 bg-white px-3 py-2.5 text-sm text-bamboo-950"
-                  />
+                  <div className="mt-1">
+                    <PixelDateInput
+                      ariaLabel="Ngày đi"
+                      value={editStartDate}
+                      onChange={(val) => {
+                        setEditStartDate(val);
+                        if (val && editEndDate && editEndDate < val) {
+                          setEditEndDate(val);
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="text-xs font-semibold text-bamboo-600">
                     Ngày về
                   </label>
-                  <input
-                    type="date"
-                    value={editEndDate}
-                    min={editStartDate || undefined}
-                    onChange={(e) => setEditEndDate(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-bamboo-200 bg-white px-3 py-2.5 text-sm text-bamboo-950"
-                  />
+                  <div className="mt-1">
+                    <PixelDateInput
+                      ariaLabel="Ngày về"
+                      value={editEndDate}
+                      min={editStartDate || undefined}
+                      onChange={setEditEndDate}
+                    />
+                  </div>
                 </div>
               </div>
               <div>

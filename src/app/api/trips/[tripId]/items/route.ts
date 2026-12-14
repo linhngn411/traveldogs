@@ -18,6 +18,7 @@ const reorderSchema = z.object({
 
 const patchItemSchema = createItineraryItemSchema.partial().extend({
   id: z.string().uuid(),
+  thumbnail_attachment_id: z.string().uuid().nullable().optional(),
 });
 
 export async function POST(
@@ -163,7 +164,7 @@ export async function PATCH(
     `UPDATE itinerary_items
      SET day_id = ?, place_id = ?, title = ?, type = ?, start_time = ?,
          transport = ?, estimated_cost_vnd = ?, pre_book = ?, status = ?, note = ?,
-         updated_by = ?, updated_at = ?
+         thumbnail_attachment_id = ?, updated_by = ?, updated_at = ?
      WHERE id = ? AND trip_id = ?`,
     [
       fields.day_id ?? (existing.day_id as string),
@@ -186,6 +187,9 @@ export async function PATCH(
         : Number(existing.pre_book ?? 0),
       fields.status ?? (existing.status as string),
       fields.note !== undefined ? fields.note : (existing.note as string | null),
+      fields.thumbnail_attachment_id !== undefined
+        ? fields.thumbnail_attachment_id
+        : ((existing.thumbnail_attachment_id as string | null) ?? null),
       auth.user.id,
       now,
       id,

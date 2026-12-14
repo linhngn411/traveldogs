@@ -3,6 +3,13 @@ import path from "path";
 import crypto from "crypto";
 import { del, get as getBlob, put } from "@vercel/blob";
 import { getLocalDataDir } from "@/lib/db";
+import {
+  deleteDriveFile,
+  isGoogleDriveConfigured,
+  readDriveFileBuffer,
+  uploadBufferToDrive,
+} from "@/lib/google-drive";
+import { extractDriveFileId, makeDriveStoragePath } from "@/lib/media-url";
 
 const UPLOADS_ROOT = () => {
   const dir = path.join(getLocalDataDir(), "uploads");
@@ -14,6 +21,17 @@ const EXT_BY_MIME: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
+  "image/gif": "gif",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "image/avif": "avif",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
+  "video/x-m4v": "m4v",
+  "video/3gpp": "3gp",
+  "video/mpeg": "mpeg",
+  "video/ogg": "ogv",
   "application/pdf": "pdf",
 };
 
@@ -37,14 +55,28 @@ function getPreferredBlobAccess(): "private" | "public" {
 export async function saveAttachment(
   tripId: string,
   mimeType: string,
-  buffer: Buffer
+  buffer: Buffer,
+  options?: { fileName?: string | null; tripName?: string | null }
 ): Promise<string> {
   const ext = EXT_BY_MIME[mimeType] ?? "bin";
   const safeTripId = tripId.replace(/[^a-zA-Z0-9_-]/g, "");
-  const fileName = `${crypto.randomUUID()}.${ext}`;
+  const fileName = options?.fileName?.trim() || `${crypto.randomUUID()}.${ext}`;
 
+  // Ưu tiên 1: Google Drive 2TB (OAuth 2.0)
+  if (isGoogleDriveConfigured()) {
+    const uploaded = await uploadBufferToDrive({
+      tripId,
+      tripName: options?.tripName,
+      fileName,
+      mimeType,
+      buffer,
+    });
+    return makeDriveStoragePath(uploaded.id);
+  }
+
+  // Ưu tiên 2 (tương thích ngược): Vercel Blob nếu chưa cấu hình Drive
   if (hasVercelBlobToken()) {
-    const pathname = `traveldogs/${safeTripId}/${fileName}`;
+    const pathname = `traveldogs/${safeTripId}/${crypto.randomUUID()}.${ext}`;
     const preferredAccess = getPreferredBlobAccess();
     const fallbackAccess = preferredAccess === "private" ? "public" : "private";
 
@@ -72,17 +104,18 @@ export async function saveAttachment(
 
   if (process.env.VERCEL === "1") {
     throw new Error(
-      "Chưa kết nối Vercel Blob (thiếu BLOB_READ_WRITE_TOKEN). Hãy vào tab Storage → Create Blob Store trên Vercel Dashboard."
+      "Chưa cấu hình Google Drive (thiếu GOOGLE_DRIVE_CLIENT_ID / GOOGLE_DRIVE_CLIENT_SECRET / GOOGLE_DRIVE_REFRESH_TOKEN)."
     );
   }
 
   const tripDir = path.join(UPLOADS_ROOT(), safeTripId);
   fs.mkdirSync(tripDir, { recursive: true });
 
-  const fullPath = path.join(tripDir, fileName);
+  const localFileName = `${crypto.randomUUID()}.${ext}`;
+  const fullPath = path.join(tripDir, localFileName);
   fs.writeFileSync(fullPath, buffer);
 
-  return `${safeTripId}/${fileName}`;
+  return `${safeTripId}/${localFileName}`;
 }
 
 async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
@@ -100,6 +133,11 @@ async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffe
  * Đọc tệp hóa đơn từ Vercel Blob (có xác thực token) hoặc từ ổ đĩa cục bộ (chống Path Traversal).
  */
 export async function readAttachment(storagePath: string): Promise<Buffer | null> {
+  const driveFileId = extractDriveFileId(storagePath);
+  if (driveFileId) {
+    return readDriveFileBuffer(driveFileId);
+  }
+
   if (isRemoteUrl(storagePath)) {
     const preferredAccess = getPreferredBlobAccess();
     const fallbackAccess = preferredAccess === "private" ? "public" : "private";
@@ -148,6 +186,12 @@ export async function readAttachment(storagePath: string): Promise<Buffer | null
  * Xóa tệp trên Vercel Blob hoặc ổ đĩa cục bộ.
  */
 export async function deleteAttachment(storagePath: string): Promise<void> {
+  const driveFileId = extractDriveFileId(storagePath);
+  if (driveFileId) {
+    await deleteDriveFile(driveFileId);
+    return;
+  }
+
   if (isRemoteUrl(storagePath)) {
     if (!hasVercelBlobToken()) return;
     try {

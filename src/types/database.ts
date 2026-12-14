@@ -99,6 +99,7 @@ export interface ItineraryItem {
   pre_book: boolean;
   status: ItemStatus;
   note: string | null;
+  thumbnail_attachment_id?: string | null;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
@@ -155,6 +156,11 @@ export interface Attachment {
   caption: string | null;
   uploaded_by: string | null;
   created_at: string;
+  // Trạng thái upload tạm thời ở phía trình duyệt (chưa hoàn tất trên server)
+  local_preview_url?: string | null;
+  upload_status?: "queued" | "uploading" | "finalizing" | "error";
+  upload_progress?: number;
+  upload_error?: string;
 }
 
 export interface TripWorkspaceData {

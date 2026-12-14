@@ -3,13 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import imageCompression from "browser-image-compression";
 import { Loader2 } from "lucide-react";
 import {
   Calendar as CalendarDays,
+  Camera,
   Check,
   ChevronLeft,
+  Home,
+  Images,
   Map as MapIcon,
+  MapPin,
   Plus,
   Receipt,
   Refresh as RefreshCw,
@@ -21,10 +24,15 @@ import type {
   ActivityType,
   ExpenseCategory,
   ExpensePaymentSource,
+  GooglePlaceCandidate,
   ItineraryItem,
   SavedPlace,
   TripWorkspaceData,
 } from "@/types/database";
+import {
+  findOngoingItineraryItem,
+  getLocalTime24,
+} from "@/lib/itinerary-current";
 import {
   CATEGORY_META,
   cn,
@@ -39,6 +47,7 @@ import { Button } from "@/components/ui/button";
 import { VndInput } from "@/components/ui/vnd-input";
 import { TripIcon } from "@/components/ui/app-icons";
 import {
+  isCustomThumbnailUrl,
   resolveTripScene,
   setProjectBackdropScene,
 } from "@/components/pixel/lakeside-camp-scene";
@@ -48,15 +57,19 @@ import {
   type PlaceFocusRequest,
 } from "@/components/trip/map-places-tab";
 import { ExpensesTab } from "@/components/trip/expenses-tab";
+import { GalleryTab } from "@/components/trip/gallery-tab";
+import { MediaUploadSheet } from "@/components/trip/media-upload-sheet";
+import { useBackgroundUploader } from "@/components/trip/upload-queue";
 import { ReceiptFilePicker } from "@/components/trip/receipt-file-picker";
 import { MembersTab } from "@/components/trip/members-tab";
 import { TripCountdownInlineBadge } from "@/components/trip/trip-countdown";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
 import type { RouteStop } from "@/lib/route-optimizer";
 
-type MainTab = "itinerary" | "map" | "expenses" | "members";
+type MainTab = "itinerary" | "map" | "gallery" | "expenses" | "members";
 
 const QUICK_AMOUNT_CHIPS = [50_000, 100_000, 200_000, 500_000];
+const CURRENT_LOCATION_VALUE = "__current_location__";
 
 export function TripWorkspace({
   initialData,
@@ -64,13 +77,63 @@ export function TripWorkspace({
   initialData: TripWorkspaceData;
 }) {
   const [data, setData] = useState<TripWorkspaceData>(initialData);
-  const [activeTab, setActiveTab] = useState<MainTab>("itinerary");
+  const [navState, setNavState] = useState<{
+    tab: MainTab;
+    history: MainTab[];
+  }>({ tab: "itinerary", history: [] });
+  const activeTab = navState.tab;
+
+  const setActiveTab = useCallback(
+    (next: MainTab | ((prev: MainTab) => MainTab)) => {
+      setNavState((curr) => {
+        const resolved = typeof next === "function" ? next(curr.tab) : next;
+        if (resolved === curr.tab) return curr;
+        return {
+          tab: resolved,
+          history: [...curr.history.slice(-19), curr.tab],
+        };
+      });
+    },
+    []
+  );
+
+  const handleBackToPreviousTab = useCallback(() => {
+    setNavState((curr) => {
+      const nextHistory = [...curr.history];
+      let prevTab = nextHistory.pop();
+      while (prevTab && prevTab === curr.tab) {
+        prevTab = nextHistory.pop();
+      }
+      return {
+        tab: prevTab ?? "itinerary",
+        history: nextHistory,
+      };
+    });
+  }, []);
   const [isDesktop, setIsDesktop] = useState(false);
   const [mapMounted, setMapMounted] = useState(false);
   const [selectedDayId, setSelectedDayId] = useState<string>(
     initialData.days[0]?.id ?? ""
   );
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
+  const initialFocusAppliedRef = useRef<string | null>(null);
+
+  // Khi mở Dự án, tự động chọn đúng Ngày hôm nay & focus vào hoạt động đang diễn ra
+  useEffect(() => {
+    if (initialFocusAppliedRef.current === initialData.trip.id) return;
+    initialFocusAppliedRef.current = initialData.trip.id;
+
+    const ongoing = findOngoingItineraryItem(
+      initialData.days,
+      initialData.items
+    );
+    if (ongoing.day) {
+      setSelectedDayId(ongoing.day.id);
+    }
+    if (ongoing.item) {
+      setFocusedItemId(ongoing.item.id);
+    }
+  }, [initialData.trip.id, initialData.days, initialData.items]);
   const [focusPlaceRequest, setFocusPlaceRequest] =
     useState<PlaceFocusRequest | null>(null);
   const handlePlaceFocus = useCallback((request: PlaceFocusRequest) => {
@@ -91,6 +154,14 @@ export function TripWorkspace({
 
   // Quick Action FAB sheet
   const [openQuickMenu, setOpenQuickMenu] = useState(false);
+  const [galleryFilterItemId, setGalleryFilterItemId] = useState<string | null>(null);
+
+  // Quick Upload Photo/Video sheet (từ nút Photo trong dấu + mobile)
+  const [openQuickPhoto, setOpenQuickPhoto] = useState(false);
+  const [quickPhotoDayId, setQuickPhotoDayId] = useState(
+    initialData.days[0]?.id ?? ""
+  );
+  const [quickPhotoItemId, setQuickPhotoItemId] = useState("");
 
   // Theo dõi màn hình Desktop (>= 1024px) & giữ Bản đồ luôn được mount sau lần mở đầu tiên
   // để chuyển tab trên Mobile (Bản đồ -> Lịch trình -> Bản đồ) KHÔNG bao giờ bị load lại bản đồ
@@ -111,13 +182,17 @@ export function TripWorkspace({
     }
   }, [activeTab]);
 
-  // Khi mở một Project (hoặc đổi tab mà chưa lưu xem trước), đồng bộ hình nền toàn trang theo đúng Thumbnail của Project đó
+  // Khi mở một Dự án, đồng bộ hình nền mờ toàn trang theo đúng Thumbnail của Dự án đó (cảnh Pixel hoặc ảnh upload riêng)
   useEffect(() => {
-    const scene = resolveTripScene(data.trip.thumbnail, data.trip.emoji);
-    setProjectBackdropScene(scene.id);
+    if (isCustomThumbnailUrl(data.trip.thumbnail)) {
+      setProjectBackdropScene(data.trip.thumbnail!.trim());
+    } else {
+      const scene = resolveTripScene(data.trip.thumbnail, data.trip.emoji);
+      setProjectBackdropScene(scene.id);
+    }
   }, [data.trip.thumbnail, data.trip.emoji, activeTab]);
 
-  // Khi rời Project quay về Trang chủ, trả lại hình nền mặc định toàn trang
+  // Khi rời Dự án quay về Trang chủ, trả lại hình nền mặc định toàn trang
   useEffect(() => {
     return () => {
       setProjectBackdropScene(null);
@@ -135,6 +210,10 @@ export function TripWorkspace({
   const [itemPreBook, setItemPreBook] = useState(false);
   const [itemNote, setItemNote] = useState("");
   const [submittingItem, setSubmittingItem] = useState(false);
+  const [itemGpsLoading, setItemGpsLoading] = useState(false);
+  const [itemGpsError, setItemGpsError] = useState<string | null>(null);
+  const [itemCurrentLocation, setItemCurrentLocation] =
+    useState<GooglePlaceCandidate | null>(null);
 
   // Add Expense + Receipt Sheet state
   const [openAddExpense, setOpenAddExpense] = useState(false);
@@ -145,6 +224,9 @@ export function TripWorkspace({
     useState<ExpensePaymentSource>("fund");
   const [expPaidBy, setExpPaidBy] = useState(initialData.currentUserId);
   const [expPlaceId, setExpPlaceId] = useState<string>("");
+  const [expDayId, setExpDayId] = useState<string>(
+    initialData.days[0]?.id ?? ""
+  );
   const [expItemId, setExpItemId] = useState<string>("");
   const [expParticipants, setExpParticipants] = useState<string[]>(
     initialData.members.map((m) => m.user_id)
@@ -191,7 +273,19 @@ export function TripWorkspace({
     });
   }, [data.days, data.items, data.places]);
 
-  // Danh sách hoạt động sắp theo ngày & thứ tự để chọn khi gắn chi phí
+  // Danh sách ngày sắp theo day_index để chọn khi gắn chi phí
+  const expenseDayOptions = useMemo(() => {
+    const sortedDays = [...data.days].sort((a, b) => a.day_index - b.day_index);
+    return [
+      { value: "", label: "Tất cả ngày" },
+      ...sortedDays.map((d) => ({
+        value: d.id,
+        label: d.label,
+      })),
+    ];
+  }, [data.days]);
+
+  // Danh sách hoạt động sắp theo ngày & thứ tự để chọn khi gắn ảnh/video hoặc khi chọn "Tất cả ngày"
   const expenseActivityOptions = useMemo(() => {
     const dayById = new Map(data.days.map((d) => [d.id, d]));
     return [
@@ -208,6 +302,30 @@ export function TripWorkspace({
       }),
     ];
   }, [data.days, data.items]);
+
+  // Danh sách hoạt động lọc theo ngày đã chọn ở form Ghi chi phí
+  const expenseActivityOptionsForSelectedDay = useMemo(() => {
+    if (!expDayId) return expenseActivityOptions;
+    const filtered = data.items.filter((it) => it.day_id === expDayId);
+    return [
+      {
+        value: "",
+        label:
+          filtered.length > 0
+            ? "-- Chọn hoạt động --"
+            : "-- Ngày này chưa có hoạt động --",
+      },
+      ...filtered.map((it) => {
+        const timePart = it.start_time
+          ? `${formatTime24(it.start_time, it.start_time)} — `
+          : "";
+        return {
+          value: it.id,
+          label: `${timePart}${it.title}`,
+        };
+      }),
+    ];
+  }, [data.items, expDayId, expenseActivityOptions]);
 
   // Thứ tự các place_id theo đúng lịch trình (ngày tăng dần -> thứ tự hoạt động tăng dần)
   // Dùng để tự chọn "điểm liền trước -> điểm đang bấm chỉ đường"
@@ -243,6 +361,31 @@ export function TripWorkspace({
       setSyncing(false);
     }
   }, [data.trip.id]);
+
+  // Hàng đợi upload tác vụ nền (mỗi tệp hiển thị trực tiếp như 1 media object có trạng thái riêng)
+  const uploader = useBackgroundUploader(
+    data.trip.id,
+    data.currentUserId,
+    refreshWorkspace
+  );
+
+  const mergedAttachments = useMemo(
+    () => [...uploader.pendingAttachments, ...data.attachments],
+    [uploader.pendingAttachments, data.attachments]
+  );
+
+  const pendingReceipts = useMemo(
+    () => uploader.pendingAttachments.filter((a) => a.kind === "receipt"),
+    [uploader.pendingAttachments]
+  );
+
+  const galleryCount = useMemo(
+    () =>
+      mergedAttachments.filter(
+        (a) => a.kind === "photo" || (Boolean(a.itinerary_item_id) && a.kind !== "receipt")
+      ).length,
+    [mergedAttachments]
+  );
 
   // Áp dụng thứ tự tối ưu từ Chuỗi chỉ đường vào lịch trình của 1 ngày
   async function handleApplyOptimizedDayOrder(
@@ -381,12 +524,86 @@ export function TripWorkspace({
     };
   }, [data.trip.id, refreshWorkspace]);
 
+  const fetchCurrentLocationForActivity = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setItemGpsError("Trình duyệt không hỗ trợ định vị GPS.");
+      return;
+    }
+
+    setItemGpsLoading(true);
+    setItemGpsError(null);
+
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 12_000,
+          maximumAge: 30_000,
+        });
+      });
+
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+
+      let resolved: GooglePlaceCandidate = {
+        googlePlaceId: `gps:${lat},${lng}`,
+        name: `Vị trí hiện tại (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+        address: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        lat,
+        lng,
+        googleMapsUri: `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,
+        category: "other",
+      };
+
+      try {
+        const revRes = await fetch("/api/places/reverse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lat, lng }),
+        });
+        if (revRes.ok) {
+          const revJson = (await revRes.json()) as {
+            place?: GooglePlaceCandidate;
+          };
+          if (revJson.place) {
+            resolved = {
+              ...revJson.place,
+              googleMapsUri:
+                revJson.place.googleMapsUri ||
+                `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,
+            };
+          }
+        }
+      } catch {
+        // Giữ fallback theo tọa độ GPS
+      }
+
+      setItemCurrentLocation(resolved);
+      setItemTitle((prev) => (prev.trim() ? prev : resolved.name));
+    } catch (err) {
+      const geoErr = err as { code?: number } | null;
+      if (geoErr?.code === 1) {
+        setItemGpsError("Bạn đã từ chối quyền định vị. Hãy bật GPS để dùng vị trí hiện tại.");
+      } else {
+        setItemGpsError("Không thể lấy vị trí hiện tại. Hãy thử lại ngoài trời hoặc kiểm tra GPS.");
+      }
+    } finally {
+      setItemGpsLoading(false);
+    }
+  }, []);
+
   function triggerAddActivity(opts?: { dayId?: string; place?: SavedPlace }) {
-    setItemDayId(opts?.dayId || selectedDayId || data.days[0]?.id || "");
+    const ongoing = findOngoingItineraryItem(data.days, data.items);
+    setItemDayId(
+      opts?.dayId || ongoing.day?.id || selectedDayId || data.days[0]?.id || ""
+    );
     setItemPlaceId(opts?.place?.id ?? "");
+    setItemCurrentLocation(null);
+    setItemGpsError(null);
+    setItemGpsLoading(false);
     setItemTitle(opts?.place?.name ?? "");
     setItemType(opts?.place?.category ?? "food");
-    setItemTime("09:00");
+    setItemTime(ongoing.day ? getLocalTime24() : "09:00");
     setItemTransport("");
     setItemEstCost(0);
     setItemPreBook(false);
@@ -394,10 +611,24 @@ export function TripWorkspace({
     setOpenAddItem(true);
   }
 
+  function triggerQuickPhoto() {
+    const ongoing = findOngoingItineraryItem(data.days, data.items);
+    setQuickPhotoDayId(
+      ongoing.day?.id ?? selectedDayId ?? data.days[0]?.id ?? ""
+    );
+    setQuickPhotoItemId(ongoing.item?.id ?? "");
+    setOpenQuickPhoto(true);
+  }
+
   function triggerAddExpense(opts?: {
     place?: SavedPlace;
     item?: ItineraryItem;
   }) {
+    const ongoing = opts?.item
+      ? { day: null, item: null }
+      : findOngoingItineraryItem(data.days, data.items);
+    const defaultItem = opts?.item ?? ongoing.item;
+
     setExpTitle(opts?.item?.title ?? opts?.place?.name ?? "");
     setExpAmount(opts?.item?.estimated_cost_vnd ?? 0);
     setExpCategory(
@@ -408,8 +639,17 @@ export function TripWorkspace({
     );
     setExpPaymentSource("fund");
     setExpPaidBy(data.currentUserId);
-    setExpPlaceId(opts?.place?.id ?? opts?.item?.place_id ?? "");
-    setExpItemId(opts?.item?.id ?? "");
+    setExpPlaceId(
+      opts?.place?.id ?? defaultItem?.place_id ?? ""
+    );
+    setExpDayId(
+      opts?.item?.day_id ??
+        ongoing.day?.id ??
+        selectedDayId ??
+        data.days[0]?.id ??
+        ""
+    );
+    setExpItemId(defaultItem?.id ?? "");
     setExpParticipants(data.members.map((m) => m.user_id));
     setExpNote("");
     setExpReceiptFile(null);
@@ -425,12 +665,45 @@ export function TripWorkspace({
 
     try {
       setSubmittingItem(true);
+
+      let resolvedPlaceId: string | null = itemPlaceId || null;
+      if (itemPlaceId === CURRENT_LOCATION_VALUE) {
+        if (!itemCurrentLocation) {
+          toast.error("Chưa lấy được vị trí hiện tại, hãy thử lại hoặc chọn địa điểm khác");
+          return;
+        }
+        const placeRes = await fetch(`/api/trips/${data.trip.id}/places`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            google_place_id: itemCurrentLocation.googlePlaceId,
+            name: itemTitle.trim() || itemCurrentLocation.name,
+            address: itemCurrentLocation.address,
+            lat: itemCurrentLocation.lat,
+            lng: itemCurrentLocation.lng,
+            google_maps_uri:
+              itemCurrentLocation.googleMapsUri ||
+              `https://www.google.com/maps/search/?api=1&query=${itemCurrentLocation.lat},${itemCurrentLocation.lng}`,
+            category: itemType === "sleep" ? "hotel" : itemType,
+          }),
+        });
+        const placeJson = (await placeRes.json().catch(() => ({}))) as {
+          place?: { id: string };
+          error?: string;
+        };
+        if (!placeRes.ok || !placeJson.place?.id) {
+          toast.error(placeJson.error ?? "Không thể lưu vị trí hiện tại");
+          return;
+        }
+        resolvedPlaceId = placeJson.place.id;
+      }
+
       const res = await fetch(`/api/trips/${data.trip.id}/items`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           day_id: itemDayId,
-          place_id: itemPlaceId || null,
+          place_id: resolvedPlaceId,
           title: itemTitle.trim(),
           type: itemType,
           start_time: itemTime || "",
@@ -495,29 +768,17 @@ export function TripWorkspace({
         return;
       }
 
-      // Nếu người dùng có chụp/chọn ảnh hóa đơn -> nén WebP & upload ngay vào Private Storage
+      // Đẩy ảnh hóa đơn gốc vào hàng đợi tải ngầm lên Google Drive 2TB (không cần chờ nén)
       if (expReceiptFile && resData.expense?.id) {
-        let uploadFile: File = expReceiptFile;
-        if (expReceiptFile.type.startsWith("image/")) {
-          const compressed = await imageCompression(expReceiptFile, {
-            maxSizeMB: 0.35,
-            maxWidthOrHeight: 1600,
-            useWebWorker: true,
-            fileType: "image/webp",
-          });
-          uploadFile = new File([compressed], "receipt.webp", {
-            type: "image/webp",
-          });
-        }
-        const fd = new FormData();
-        fd.append("file", uploadFile);
-        fd.append("expense_id", resData.expense.id);
-        fd.append("kind", "receipt");
-        fd.append("caption", expTitle.trim());
-        await fetch(`/api/trips/${data.trip.id}/attachments`, {
-          method: "POST",
-          body: fd,
-        });
+        uploader.enqueueFiles([
+          {
+            file: expReceiptFile,
+            kind: "receipt",
+            expenseId: resData.expense.id,
+            caption: expTitle.trim() || null,
+            targetLabel: `Hóa đơn: ${expTitle.trim()}`,
+          },
+        ]);
       }
 
       toast.success("Đã ghi nhận chi phí!");
@@ -542,15 +803,28 @@ export function TripWorkspace({
       {/* Top Nav Bar — Rừng Thông Ven Hồ (#233D32) phong cách Pixel Art */}
       <header className="sticky top-0 z-30 border-b-[3px] border-[#162920] bg-[#233d32] text-[#f6f1e3] pt-safe">
         <div className="mx-auto flex h-[58px] lg:h-[64px] w-full items-center justify-between gap-2 px-2.5 lg:gap-3 lg:px-6">
-          {/* Trái: Nút quay lại + Tên chuyến đi */}
+          {/* Trái: Ở Lịch trình là nút Home về trang chủ; ở mọi tab khác là ChevronLeft quay lại trang trước */}
           <div className="flex items-center gap-2 lg:gap-2.5 min-w-0 flex-1 lg:flex-initial">
-            <Link
-              href="/"
-              aria-label="Về danh sách chuyến đi"
-              className="flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition"
-            >
-              <ChevronLeft className="h-4.5 w-4.5 lg:h-5 lg:w-5" />
-            </Link>
+            {activeTab === "itinerary" ? (
+              <Link
+                href="/"
+                aria-label="Về trang chủ danh sách Dự án"
+                title="Về trang chủ (Danh sách Dự án)"
+                className="flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition"
+              >
+                <Home className="h-4.5 w-4.5 lg:h-5 lg:w-5" />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={handleBackToPreviousTab}
+                aria-label="Quay lại trang trước"
+                title="Quay lại trang trước"
+                className="flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition cursor-pointer"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+            )}
             <div className="min-w-0 flex-1 lg:flex-initial">
               <div className="flex items-center gap-1.5">
                 <TripIcon icon={data.trip.emoji} className="h-4 w-4 lg:h-5 lg:w-5 shrink-0 text-[#f2c068]" />
@@ -580,6 +854,11 @@ export function TripWorkspace({
               [
                 { id: "itinerary", label: "Lịch trình & Bản đồ", icon: CalendarDays },
                 { id: "map", label: "Kho địa điểm", icon: MapIcon },
+                {
+                  id: "gallery",
+                  label: galleryCount > 0 ? `Gallery (${galleryCount})` : "Gallery",
+                  icon: Images,
+                },
                 { id: "expenses", label: "Chi phí & Hóa đơn", icon: Wallet },
                 { id: "members", label: "Nhóm & Mời", icon: Users },
               ] as const
@@ -605,12 +884,39 @@ export function TripWorkspace({
             })}
           </nav>
 
-          {/* Phải: Đếm ngược gọn trên Mobile / Hành động nhanh + Trạng thái Realtime trên Desktop */}
+          {/* Phải: Đếm ngược + Nút Gallery góc phải trên Mobile / Hành động nhanh + Trạng thái Realtime trên Desktop */}
           <div className="flex items-center gap-1.5 shrink-0">
             <TripCountdownInlineBadge
               startDate={data.trip.start_date}
               className="lg:hidden py-1"
             />
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpenQuickMenu(false);
+                setActiveTab((prev) => (prev === "gallery" ? "itinerary" : "gallery"));
+              }}
+              aria-label="Mở Gallery"
+              title="Gallery ảnh & video"
+              className={cn(
+                "lg:hidden relative flex h-9 items-center gap-1 rounded-none border-2 px-2 text-xs font-extrabold transition active:translate-y-[1px] cursor-pointer",
+                activeTab === "gallery"
+                  ? "border-[#241d18] bg-[#f2c068] text-[#241d18] shadow-[2px_2px_0_#162920]"
+                  : "border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920] hover:bg-[#2c4d3f]"
+              )}
+            >
+              {uploader.activeCount > 0 ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#f2c068]" />
+              ) : (
+                <Images className="h-4 w-4 shrink-0" />
+              )}
+              {galleryCount > 0 && (
+                <span className="text-[10px] leading-none tabular-nums">
+                  {galleryCount}
+                </span>
+              )}
+            </button>
 
             <div className="hidden lg:flex items-center gap-2 mr-1">
               {canEdit && (
@@ -694,7 +1000,8 @@ export function TripWorkspace({
               items={data.items}
               places={data.places}
               expenses={data.expenses}
-              attachments={data.attachments}
+              attachments={mergedAttachments}
+              members={data.members}
               selectedDayId={selectedDayId}
               focusedItemId={focusedItemId}
               tripRouteStops={tripRouteStops}
@@ -725,6 +1032,23 @@ export function TripWorkspace({
               }}
               onOpenAddItem={(dayId) => triggerAddActivity({ dayId })}
               onAddExpenseForItem={(item) => triggerAddExpense({ item })}
+              onOpenGalleryForItem={(itemId) => {
+                setGalleryFilterItemId(itemId);
+                setActiveTab("gallery");
+              }}
+              onQuickUploadForItem={(item, files) => {
+                uploader.enqueueFiles(
+                  files.map((file) => ({
+                    file,
+                    kind: "photo",
+                    itineraryItemId: item.id,
+                    targetLabel: item.title,
+                  }))
+                );
+              }}
+              onEnqueueUpload={uploader.enqueueFiles}
+              onRetryUpload={uploader.retryJob}
+              onCancelUpload={uploader.removeJob}
             />
           </div>
 
@@ -773,6 +1097,24 @@ export function TripWorkspace({
           )}
         </div>
 
+        {activeTab === "gallery" && (
+          <GalleryTab
+            tripId={data.trip.id}
+            canEdit={canEdit}
+            days={data.days}
+            items={data.items}
+            places={data.places}
+            members={data.members}
+            attachments={mergedAttachments}
+            initialFilterItemId={galleryFilterItemId}
+            onClearInitialFilter={() => setGalleryFilterItemId(null)}
+            onEnqueueUpload={uploader.enqueueFiles}
+            onRetryUpload={uploader.retryJob}
+            onCancelUpload={uploader.removeJob}
+            onRefresh={refreshWorkspace}
+          />
+        )}
+
         {activeTab === "expenses" && (
           <ExpensesTab
             tripId={data.trip.id}
@@ -784,8 +1126,11 @@ export function TripWorkspace({
             places={data.places}
             expenses={data.expenses}
             fundContributions={data.fundContributions ?? []}
+            attachmentsCount={data.attachments.length}
+            pendingReceipts={pendingReceipts}
             onRefresh={refreshWorkspace}
             onOpenAddExpense={() => triggerAddExpense()}
+            onEnqueueUpload={uploader.enqueueFiles}
           />
         )}
 
@@ -879,15 +1224,15 @@ export function TripWorkspace({
                   },
                 },
                 {
-                  key: "place",
-                  label: "Địa điểm",
-                  icon: MapIcon,
-                  iconColor: "text-[#2e5b45]",
+                  key: "photo",
+                  label: "Photo",
+                  icon: Camera,
+                  iconColor: "text-[#2f5d73]",
                   offset: "translate(calc(-50% + 76px), calc(-50% - 62px))",
                   delay: "80ms",
                   onClick: () => {
                     setOpenQuickMenu(false);
-                    setActiveTab("map");
+                    triggerQuickPhoto();
                   },
                 },
               ] as const
@@ -1077,14 +1422,20 @@ export function TripWorkspace({
 
           <div>
             <label className="text-xs font-semibold text-bamboo-600">
-              Chọn từ địa điểm Google Maps đã lưu
+              Địa điểm (tùy chọn)
             </label>
             <div className="mt-1">
               <PixelSelect
-                ariaLabel="Chọn từ địa điểm đã lưu"
+                ariaLabel="Chọn địa điểm hoặc vị trí hiện tại"
                 value={itemPlaceId}
                 onValueChange={(pid) => {
                   setItemPlaceId(pid);
+                  if (pid === CURRENT_LOCATION_VALUE) {
+                    void fetchCurrentLocationForActivity();
+                    return;
+                  }
+                  setItemCurrentLocation(null);
+                  setItemGpsError(null);
                   const found = data.places.find((p) => p.id === pid);
                   if (found && !itemTitle.trim()) {
                     setItemTitle(found.name);
@@ -1093,6 +1444,7 @@ export function TripWorkspace({
                 }}
                 options={[
                   { value: "", label: "-- Không gắn địa điểm --" },
+                  { value: CURRENT_LOCATION_VALUE, label: "Vị trí hiện tại (GPS)" },
                   ...data.places.map((p) => ({
                     value: p.id,
                     label: `${p.name} (${CATEGORY_META[p.category].label})`,
@@ -1100,6 +1452,48 @@ export function TripWorkspace({
                 ]}
               />
             </div>
+
+            {itemPlaceId === CURRENT_LOCATION_VALUE && (
+              <div className="mt-2 border-2 border-[#241d18] bg-[#e5f0f4] p-2.5 text-xs text-[#1e4354]">
+                {itemGpsLoading ? (
+                  <div className="flex items-center gap-2 font-bold">
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                    <span>Đang lấy tọa độ GPS hiện tại...</span>
+                  </div>
+                ) : itemGpsError ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#b44c43]">{itemGpsError}</span>
+                    <button
+                      type="button"
+                      onClick={() => void fetchCurrentLocationForActivity()}
+                      className="shrink-0 border border-[#241d18] bg-[#fffdf7] px-2 py-1 text-[11px] font-extrabold text-[#241d18] cursor-pointer"
+                    >
+                      Thử lại
+                    </button>
+                  </div>
+                ) : itemCurrentLocation ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1 font-extrabold text-[#241d18]">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#2f5d73]" />
+                        <span className="truncate">{itemCurrentLocation.name}</span>
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] font-semibold text-[#554b41]">
+                        {itemCurrentLocation.address}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void fetchCurrentLocationForActivity()}
+                      title="Cập nhật lại GPS"
+                      className="shrink-0 border border-[#241d18] bg-[#fffdf7] px-2 py-1 text-[11px] font-extrabold text-[#241d18] hover:bg-[#efe7d6] cursor-pointer"
+                    >
+                      Lấy lại
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            )}
           </div>
 
           <div>
@@ -1289,25 +1683,47 @@ export function TripWorkspace({
             <label className="text-xs font-semibold text-bamboo-600">
               Gắn vào hoạt động (tùy chọn)
             </label>
-            <div className="mt-1">
-              <PixelSelect
-                ariaLabel="Gắn vào hoạt động trong lịch trình"
-                value={expItemId}
-                onValueChange={(iid) => {
-                  setExpItemId(iid);
-                  const found = data.items.find((it) => it.id === iid);
-                  setExpPlaceId(found?.place_id ?? "");
-                  if (found) {
-                    if (!expTitle.trim()) {
-                      setExpTitle(found.title);
+            <div className="mt-1 grid grid-cols-12 gap-2">
+              <div className="col-span-5">
+                <PixelSelect
+                  ariaLabel="Chọn ngày của hoạt động"
+                  value={expDayId}
+                  onValueChange={(nextDayId) => {
+                    setExpDayId(nextDayId);
+                    if (expItemId && nextDayId) {
+                      const currentItem = data.items.find(
+                        (it) => it.id === expItemId
+                      );
+                      if (currentItem && currentItem.day_id !== nextDayId) {
+                        setExpItemId("");
+                        setExpPlaceId("");
+                      }
                     }
-                    if (found.type !== "sleep") {
-                      setExpCategory(found.type);
+                  }}
+                  options={expenseDayOptions}
+                />
+              </div>
+              <div className="col-span-7">
+                <PixelSelect
+                  ariaLabel="Gắn vào hoạt động trong lịch trình"
+                  value={expItemId}
+                  onValueChange={(iid) => {
+                    setExpItemId(iid);
+                    const found = data.items.find((it) => it.id === iid);
+                    setExpPlaceId(found?.place_id ?? "");
+                    if (found) {
+                      setExpDayId(found.day_id);
+                      if (!expTitle.trim()) {
+                        setExpTitle(found.title);
+                      }
+                      if (found.type !== "sleep") {
+                        setExpCategory(found.type);
+                      }
                     }
-                  }
-                }}
-                options={expenseActivityOptions}
-              />
+                  }}
+                  options={expenseActivityOptionsForSelectedDay}
+                />
+              </div>
             </div>
           </div>
 
@@ -1381,6 +1797,17 @@ export function TripWorkspace({
           </Button>
         </form>
       </BottomSheet>
+
+      {/* Form tải nhanh Photo / Video từ nút + mobile (dùng chung MediaUploadSheet) */}
+      <MediaUploadSheet
+        open={openQuickPhoto}
+        onOpenChange={setOpenQuickPhoto}
+        days={data.days}
+        items={data.items}
+        defaultDayId={quickPhotoDayId}
+        defaultItemId={quickPhotoItemId}
+        onEnqueueUpload={uploader.enqueueFiles}
+      />
     </div>
   );
 }

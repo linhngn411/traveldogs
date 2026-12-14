@@ -13,14 +13,23 @@ import {
   Clock,
   Key,
   Logout,
+  MapPin,
   Play,
   Plus,
   Shield,
   Users,
   Wallet,
 } from "pixelarticons/react";
-import type { Profile, Trip, TripRole } from "@/types/database";
-import { formatDateRange, formatVnd } from "@/lib/utils";
+import type {
+  ActivityType,
+  ItineraryItem,
+  Profile,
+  Trip,
+  TripDay,
+  TripRole,
+} from "@/types/database";
+import { cn, formatDateRange, formatTime24, formatVnd } from "@/lib/utils";
+import { findOngoingItineraryItem } from "@/lib/itinerary-current";
 import {
   classifyTripStatus,
   getLocalIsoDate,
@@ -34,6 +43,7 @@ import { TripCountdownCard } from "@/components/trip/trip-countdown";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { VndInput } from "@/components/ui/vnd-input";
+import { PixelDateInput } from "@/components/ui/pixel-date-input";
 import { TRIP_ICON_CHOICES, TripIcon } from "@/components/ui/app-icons";
 import {
   LakesideCampBanner,
@@ -49,6 +59,17 @@ import {
   UserDogAvatar,
 } from "@/components/pixel/dog-avatars";
 
+interface HomeScheduleItem {
+  id: string;
+  trip_id: string;
+  day_id: string;
+  title: string;
+  type: ActivityType;
+  start_time: string | null;
+  sort_order: number;
+  place_name: string | null;
+}
+
 interface TripMembershipRow {
   role: TripRole;
   joined_at: string;
@@ -60,6 +81,114 @@ interface TripMembershipRow {
     username: string;
     avatar_url?: string | null;
   }>;
+  schedule_days?: TripDay[];
+  schedule_items?: HomeScheduleItem[];
+}
+
+function parseMinutes(raw: string | null | undefined): number | null {
+  if (!raw) return null;
+  const m = raw.trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
+  return hh * 60 + mm;
+}
+
+/**
+ * Thẻ hiển thị hoạt động đang diễn ra (hoặc sắp tới trong ngày) cho Dự án ĐANG ĐI trên Trang chủ.
+ */
+function HomeOngoingActivityCard({
+  days,
+  items,
+}: {
+  days: TripDay[];
+  items: HomeScheduleItem[];
+}) {
+  const [now, setNow] = useState<Date | null>(null);
+
+  useEffect(() => {
+    setNow(new Date());
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  if (!now || days.length === 0) return null;
+
+  const ongoing = findOngoingItineraryItem(
+    days,
+    items as unknown as ItineraryItem[],
+    now
+  );
+  if (!ongoing.day) return null;
+
+  const itemById = new Map(items.map((it) => [it.id, it]));
+  const currentItem = ongoing.item
+    ? itemById.get(ongoing.item.id) ?? null
+    : null;
+
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const todayTimedItems = items
+    .filter((it) => it.day_id === ongoing.day?.id)
+    .map((it) => ({ item: it, minutes: parseMinutes(it.start_time) }))
+    .filter(
+      (x): x is { item: HomeScheduleItem; minutes: number } =>
+        x.minutes !== null
+    )
+    .sort(
+      (a, b) => a.minutes - b.minutes || a.item.sort_order - b.item.sort_order
+    );
+
+  const nextUpcoming =
+    todayTimedItems.find((x) => x.minutes > nowMinutes)?.item ?? null;
+  const displayItem = currentItem ?? nextUpcoming;
+
+  if (!displayItem) {
+    return null;
+  }
+
+  const isLiveNow = Boolean(currentItem);
+  const timeText = displayItem.start_time
+    ? formatTime24(displayItem.start_time)
+    : "";
+
+  return (
+    <div
+      aria-label={
+        isLiveNow ? "Hoạt động đang diễn ra" : "Hoạt động sắp tới hôm nay"
+      }
+      className="pixel-slot px-2.5 py-2 space-y-1"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#b94e2a]">
+          <span
+            className={cn(
+              "h-2 w-2 shrink-0",
+              isLiveNow ? "bg-[#b94e2a] pixel-twinkle" : "bg-[#6b442a]"
+            )}
+          />
+          <span>{isLiveNow ? "Đang diễn ra" : "Sắp tới"}</span>
+        </span>
+        {timeText && (
+          <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-bamboo-700 tabular-nums">
+            <Clock className="h-3 w-3 text-[#6b442a]" />
+            <span>{timeText}</span>
+          </span>
+        )}
+      </div>
+
+      <p className="truncate text-xs font-extrabold leading-snug text-bamboo-950">
+        {displayItem.title}
+      </p>
+
+      {displayItem.place_name && (
+        <p className="flex items-center gap-1 truncate text-[11px] font-semibold text-[#2f5d73]">
+          <MapPin className="h-3 w-3 shrink-0" />
+          <span className="truncate">{displayItem.place_name}</span>
+        </p>
+      )}
+    </div>
+  );
 }
 
 const STATUS_BADGE_META: Record<
@@ -363,10 +492,31 @@ export function TripsHomeClient({
     }
   }
 
-  const totalBudgetAll = initialTrips.reduce(
-    (sum, item) => sum + (item.trip.budget_vnd || 0),
-    0
-  );
+  const totalDaysTraveled = useMemo(() => {
+    const parseIsoUtcDay = (raw: string | null | undefined): number | null => {
+      if (!raw) return null;
+      const m = raw.trim().slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return null;
+      return Math.floor(
+        Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86_400_000
+      );
+    };
+
+    const todayDay = parseIsoUtcDay(todayIso);
+    if (todayDay === null) return 0;
+
+    let total = 0;
+    for (const { trip } of initialTrips) {
+      const startDay = parseIsoUtcDay(trip.start_date);
+      if (startDay === null || startDay > todayDay) continue;
+      const endDay = parseIsoUtcDay(trip.end_date) ?? startDay;
+      const effectiveEnd = Math.min(endDay, todayDay);
+      if (effectiveEnd >= startDay) {
+        total += effectiveEnd - startDay + 1;
+      }
+    }
+    return total;
+  }, [initialTrips, todayIso]);
 
   return (
     <div className="min-h-[100dvh] w-full bg-transparent pb-28 md:pb-14">
@@ -479,16 +629,14 @@ export function TripsHomeClient({
                       {initialTrips.length} chuyến
                     </p>
                   </div>
-                  {totalBudgetAll > 0 && (
-                    <div className="pixel-slot px-2.5 py-1.5 sm:px-3.5 sm:py-2">
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-bamboo-600">
-                        Tổng quỹ
-                      </p>
-                      <p className="font-pixel text-xl sm:text-2xl leading-none tabular-nums text-[#2e5b45] mt-0.5">
-                        {formatVnd(totalBudgetAll)}
-                      </p>
-                    </div>
-                  )}
+                  <div className="pixel-slot px-2.5 py-1.5 sm:px-3.5 sm:py-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-bamboo-600">
+                      Đã đi cùng nhau
+                    </p>
+                    <p className="font-pixel text-xl sm:text-2xl leading-none tabular-nums text-[#2e5b45] mt-0.5">
+                      {totalDaysTraveled} ngày
+                    </p>
+                  </div>
                 </div>
               )}
             </div>
@@ -668,7 +816,11 @@ export function TripsHomeClient({
                         </div>
                       ) : (
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
-                      {sec.items.map(({ trip, members, pinned_at }, idx) => {
+                      {sec.items.map(
+                        (
+                          { trip, members, pinned_at, schedule_days, schedule_items },
+                          idx
+                        ) => {
                         const lifecycle = classifyTripStatus(trip, todayIso);
                         const statusMeta = STATUS_BADGE_META[lifecycle];
                         const isPinned = Boolean(pinned_at);
@@ -753,6 +905,13 @@ export function TripsHomeClient({
                                     <TripCountdownCard
                                       startDate={trip.start_date}
                                       onReached={() => setTodayIso(getLocalIsoDate())}
+                                    />
+                                  )}
+
+                                  {lifecycle === "ongoing" && (
+                                    <HomeOngoingActivityCard
+                                      days={schedule_days ?? []}
+                                      items={schedule_items ?? []}
                                     />
                                   )}
 
@@ -914,27 +1073,30 @@ export function TripsHomeClient({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <label className="text-xs font-bold text-bamboo-950">
                 Ngày đi
               </label>
-              <input
-                type="date"
+              <PixelDateInput
+                ariaLabel="Ngày đi"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full rounded-xl border border-bamboo-200 bg-white px-3 py-3 text-bamboo-950 outline-none focus:border-bamboo-800"
+                onChange={(val) => {
+                  setStartDate(val);
+                  if (val && endDate && endDate < val) {
+                    setEndDate(val);
+                  }
+                }}
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <label className="text-xs font-bold text-bamboo-950">
                 Ngày về
               </label>
-              <input
-                type="date"
+              <PixelDateInput
+                ariaLabel="Ngày về"
                 value={endDate}
                 min={startDate || undefined}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="w-full rounded-xl border border-bamboo-200 bg-white px-3 py-3 text-bamboo-950 outline-none focus:border-bamboo-800"
+                onChange={setEndDate}
               />
             </div>
           </div>
