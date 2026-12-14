@@ -15,6 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatFileSize } from "@/lib/media-url";
 import { PixelMediaImage } from "@/components/trip/pixel-media-image";
+import { ZoomableImageStage } from "@/components/trip/zoomable-image-stage";
 
 const options = [
   { label: "Chọn ảnh", addLabel: "Thêm ảnh", capture: undefined, icon: ImageIcon },
@@ -288,11 +289,11 @@ export function ReceiptFilePicker({
                 </button>
               )}
 
-              <img
+              <ZoomableImageStage
                 src={activePreview.url}
                 alt={activePreview.file.name}
-                className="max-h-full max-w-full object-contain"
-                onClick={(e) => e.stopPropagation()}
+                onBackgroundClick={() => setLightboxIndex(null)}
+                className="h-full w-full"
               />
 
               {previewEntries.length > 1 && (

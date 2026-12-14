@@ -6,6 +6,19 @@ import { WarningDiamond as AlertTriangle } from "pixelarticons/react";
 import type { Attachment } from "@/types/database";
 import { cn } from "@/lib/utils";
 
+/** Ghi nhớ các URL ảnh đã tải xong trong phiên để không chớp skeleton khi chuyển tab / mở lại modal */
+const MAX_LOADED_URL_CACHE = 500;
+const loadedImageUrlCache = new Set<string>();
+
+function rememberLoadedImageUrl(url: string) {
+  if (loadedImageUrlCache.has(url)) return;
+  if (loadedImageUrlCache.size >= MAX_LOADED_URL_CACHE) {
+    const oldest = loadedImageUrlCache.values().next().value;
+    if (oldest) loadedImageUrlCache.delete(oldest);
+  }
+  loadedImageUrlCache.add(url);
+}
+
 export interface PixelMediaImageProps {
   /** URL ảnh hiển thị (signed_url, thumbUrl, local_preview_url...) */
   src?: string | null;
@@ -63,15 +76,19 @@ export function PixelMediaImage({
   fallback,
   onLoadedChange,
 }: PixelMediaImageProps) {
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(() =>
+    src && loadedImageUrlCache.has(src) ? src : null
+  );
   const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
 
   const hasValidSrc = Boolean(src) && brokenSrc !== src;
-  const isLoaded = Boolean(src) && loadedSrc === src;
+  const isLoaded =
+    Boolean(src) && (loadedSrc === src || loadedImageUrlCache.has(src!));
   const isUploading = Boolean(uploadStatus && uploadStatus !== "error");
   const isError = uploadStatus === "error";
 
   function markLoaded(url: string) {
+    rememberLoadedImageUrl(url);
     if (loadedSrc === url) return;
     setLoadedSrc(url);
     onLoadedChange?.(true);

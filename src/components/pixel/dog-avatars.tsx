@@ -52,7 +52,7 @@ export function UserDogAvatar({
           src={avatarUrl}
           alt={`Avatar của ${displayName}`}
           className="h-full w-full object-cover pixelated"
-          loading="lazy"
+          decoding="async"
         />
       </span>
     );

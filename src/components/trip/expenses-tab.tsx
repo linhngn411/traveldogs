@@ -54,6 +54,7 @@ import { showAchievementToast } from "@/components/ui/minecraft-toaster";
 import { ReceiptFilePicker } from "@/components/trip/receipt-file-picker";
 import { PixelMediaImage } from "@/components/trip/pixel-media-image";
 import { MediaDownloadButton } from "@/components/trip/media-download-button";
+import { ZoomableImageStage } from "@/components/trip/zoomable-image-stage";
 
 interface SignedAttachment extends Attachment {
   signed_url: string | null;
@@ -1766,15 +1767,11 @@ export function ExpensesTab({
                 </button>
               </div>
             </div>
-            <div className="flex min-h-0 flex-1 items-center justify-center">
-              <img
-                src={lightboxReceipt.url}
-                alt="Hóa đơn phóng lớn"
-                referrerPolicy="no-referrer"
-                className="max-h-full max-w-full object-contain"
-                onClick={(e) => e.stopPropagation()}
-              />
-            </div>
+            <ZoomableImageStage
+              src={lightboxReceipt.url}
+              alt="Hóa đơn phóng lớn"
+              onBackgroundClick={() => setLightboxReceipt(null)}
+            />
           </div>,
           document.body
         )}
