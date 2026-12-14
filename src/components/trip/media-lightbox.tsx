@@ -114,6 +114,11 @@ export function MediaLightbox({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isZoomInteracting, setIsZoomInteracting] = useState(false);
+  const [fullImgState, setFullImgState] = useState<{
+    id: string;
+    loaded: boolean;
+    attempt: number;
+  }>({ id: "", loaded: false, attempt: 0 });
   const [swipeOffsetX, setSwipeOffsetX] = useState(0);
   const [isSnapping, setIsSnapping] = useState(false);
   const zoomRef = useRef(1);
@@ -357,9 +362,44 @@ export function MediaLightbox({
     zoom,
   ]);
 
+  const activeImgLoaded =
+    Boolean(activeAttachment) &&
+    fullImgState.id === activeAttachment?.id &&
+    fullImgState.loaded;
+  const activeImgAttempt =
+    activeAttachment && fullImgState.id === activeAttachment.id
+      ? fullImgState.attempt
+      : 0;
+
+  // Watchdog chống treo luồng tải ảnh độ phân giải cao từ lh3.googleusercontent.com:
+  // nếu quá 10 giây chưa tải xong, tự chuyển sang CDN dự phòng của Google Drive
+  useEffect(() => {
+    if (!activeAttachment || activeImgLoaded || activeImgAttempt > 0) return;
+    const activeMedia = getAttachmentMediaUrls(activeAttachment);
+    if (!activeMedia.isImage || !activeMedia.driveFileId) return;
+
+    const timer = window.setTimeout(() => {
+      setFullImgState((prev) =>
+        prev.id === activeAttachment.id && prev.loaded
+          ? prev
+          : { id: activeAttachment.id, loaded: false, attempt: 1 }
+      );
+    }, 10_000);
+
+    return () => window.clearTimeout(timer);
+  }, [activeAttachment, activeImgLoaded, activeImgAttempt]);
+
   if (!activeAttachment) return null;
 
   const media = getAttachmentMediaUrls(activeAttachment);
+  const activeFullImageSrc = (() => {
+    if (!media.isImage) return media.previewUrl;
+    if (activeImgAttempt === 0) return media.previewUrl;
+    if (activeImgAttempt === 1 && media.driveFileId) {
+      return `https://drive.google.com/thumbnail?id=${encodeURIComponent(media.driveFileId)}&sz=w1600`;
+    }
+    return media.thumbUrl || media.previewUrl;
+  })();
   const uploadStatus = activeAttachment.upload_status;
   const isUploading =
     uploadStatus === "queued" ||
@@ -799,9 +839,8 @@ export function MediaLightbox({
 
   function renderAdjacentSlide(att: Attachment) {
     const adjMedia = getAttachmentMediaUrls(att);
-    const imgSrc = adjMedia.isVideo
-      ? adjMedia.thumbUrl
-      : adjMedia.previewUrl || adjMedia.thumbUrl;
+    // Dùng thumbUrl đã cache sẵn từ lưới Gallery để không tạo 3 kết nối =w1600 song song lên lh3
+    const imgSrc = adjMedia.thumbUrl || adjMedia.previewUrl;
     return (
       <div className="flex h-full w-full items-center justify-center p-2 sm:p-4">
         {imgSrc ? (
@@ -1147,31 +1186,98 @@ export function MediaLightbox({
                 />
               )
             ) : (
-              <img
-                ref={imgRef}
-                src={media.previewUrl ?? ""}
-                alt={activeAttachment.caption || "Ảnh kỷ niệm"}
-                referrerPolicy="no-referrer"
-                draggable={false}
-                onDoubleClick={(e) => {
-                  setIsZoomInteracting(false);
-                  if (zoomRef.current > 1.05) resetZoom();
-                  else
-                    applyZoom(2.5, {
-                      clientX: e.clientX,
-                      clientY: e.clientY,
-                    });
-                }}
-                style={{
-                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-                }}
-                className={cn(
-                  "max-h-full max-w-full object-contain will-change-transform",
-                  isZoomInteracting
-                    ? "transition-none"
-                    : "transition-transform duration-200 ease-out"
+              <div className="relative flex h-full w-full items-center justify-center">
+                {/* Lớp ảnh thumbUrl đã cache sẵn hiển thị tức thì trong lúc tải ảnh nét =w1600 */}
+                {!activeImgLoaded &&
+                  media.thumbUrl &&
+                  media.thumbUrl !== activeFullImageSrc && (
+                    <img
+                      src={media.thumbUrl}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      className="pointer-events-none absolute max-h-full max-w-full object-contain"
+                    />
+                  )}
+
+                {!activeImgLoaded && (
+                  <span className="pointer-events-none absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 border border-white/25 bg-black/60 px-2.5 py-1 text-[11px] font-bold text-[#f2c068] backdrop-blur-sm">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Đang tải ảnh nét...
+                  </span>
                 )}
-              />
+
+                <img
+                  key={`${activeAttachment.id}:${activeImgAttempt}`}
+                  ref={(el) => {
+                    imgRef.current = el;
+                    if (
+                      el &&
+                      el.complete &&
+                      el.naturalWidth > 0 &&
+                      !activeImgLoaded
+                    ) {
+                      setFullImgState({
+                        id: activeAttachment.id,
+                        loaded: true,
+                        attempt: activeImgAttempt,
+                      });
+                    }
+                  }}
+                  src={activeFullImageSrc ?? ""}
+                  alt={activeAttachment.caption || "Ảnh kỷ niệm"}
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  onLoad={() => {
+                    setFullImgState({
+                      id: activeAttachment.id,
+                      loaded: true,
+                      attempt: activeImgAttempt,
+                    });
+                  }}
+                  onError={() => {
+                    if (activeImgAttempt < 2) {
+                      setFullImgState({
+                        id: activeAttachment.id,
+                        loaded: false,
+                        attempt: activeImgAttempt + 1,
+                      });
+                    } else {
+                      setFullImgState({
+                        id: activeAttachment.id,
+                        loaded: true,
+                        attempt: activeImgAttempt,
+                      });
+                    }
+                  }}
+                  onDoubleClick={(e) => {
+                    setIsZoomInteracting(false);
+                    if (zoomRef.current > 1.05) resetZoom();
+                    else
+                      applyZoom(2.5, {
+                        clientX: e.clientX,
+                        clientY: e.clientY,
+                      });
+                  }}
+                  style={
+                    activeImgLoaded
+                      ? {
+                          transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                        }
+                      : undefined
+                  }
+                  className={cn(
+                    "max-h-full max-w-full object-contain",
+                    activeImgLoaded ? "opacity-100" : "opacity-0",
+                    activeImgLoaded &&
+                      (isZoomInteracting
+                        ? "transition-none"
+                        : "transition-[opacity,transform] duration-200 ease-out")
+                  )}
+                />
+              </div>
             )}
           </div>
 

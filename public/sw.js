@@ -1,11 +1,13 @@
 /* TravelDogs 2.0 Service Worker — An toàn, nhẹ, hỗ trợ offline fallback */
 
-const CACHE_NAME = "traveldogs-pwa-v3";
+const CACHE_NAME = "traveldogs-pwa-v4";
+const MEDIA_CACHE_NAME = "traveldogs-media-v1";
 const PRECACHE_URLS = [
   "/offline",
   "/manifest.json",
   "/favicon.ico",
   "/apple-touch-icon.png",
+  "/traveldogs_logo.png",
   "/icons/icon-mark.png",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -27,7 +29,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME && key !== MEDIA_CACHE_NAME)
             .map((oldKey) => caches.delete(oldKey))
         )
       )
@@ -62,12 +64,33 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Tài nguyên tĩnh (_next/static, icons, fonts): Stale-While-Revalidate
+  // Ảnh tĩnh nội bộ (avatar cún, thumbnail/nền pixel art, icon, logo):
+  // Cache-First tuyệt đối để load 1 lần duy nhất, chuyển trang/mở lại KHÔNG bao giờ tải lại
+  const isImmutableMediaAsset =
+    url.pathname.startsWith("/assets/") ||
+    url.pathname.startsWith("/icons/") ||
+    url.pathname === "/traveldogs_logo.png" ||
+    url.pathname === "/favicon.ico" ||
+    url.pathname === "/apple-touch-icon.png";
+
+  if (isImmutableMediaAsset) {
+    event.respondWith(
+      caches.open(MEDIA_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response && response.ok) {
+          cache.put(request, response.clone());
+        }
+        return response;
+      })
+    );
+    return;
+  }
+
+  // Tài nguyên tĩnh (_next/static, manifest): Stale-While-Revalidate
   const isStaticAsset =
     url.pathname.startsWith("/_next/static/") ||
-    url.pathname.startsWith("/icons/") ||
-    url.pathname === "/favicon.ico" ||
-    url.pathname === "/apple-touch-icon.png" ||
     url.pathname === "/manifest.json";
 
   if (isStaticAsset) {

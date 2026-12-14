@@ -82,6 +82,7 @@ import { ActivityMosaicOverlay } from "@/components/trip/media-mosaic-grid";
 import { MediaUploadSheet } from "@/components/trip/media-upload-sheet";
 import { PixelMediaImage } from "@/components/trip/pixel-media-image";
 import { MediaDownloadButton } from "@/components/trip/media-download-button";
+import { ZoomableImageStage } from "@/components/trip/zoomable-image-stage";
 import { UserDogAvatar } from "@/components/pixel/dog-avatars";
 import { getAttachmentMediaUrls } from "@/lib/media-url";
 import type { UploadJobInput } from "@/components/trip/upload-queue";
@@ -2953,15 +2954,11 @@ export function ItineraryTab({
                 </button>
               </div>
             </div>
-            <div className="flex min-h-0 flex-1 items-center justify-center">
-              <img
-                src={receiptPreview.url}
-                alt={receiptPreview.title}
-                referrerPolicy="no-referrer"
-                onClick={(e) => e.stopPropagation()}
-                className="max-h-full max-w-full border-2 border-[#241d18] bg-[#161918] object-contain"
-              />
-            </div>
+            <ZoomableImageStage
+              src={receiptPreview.url}
+              alt={receiptPreview.title}
+              onBackgroundClick={() => setReceiptPreview(null)}
+            />
           </div>,
           document.body
         )}
