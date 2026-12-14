@@ -44,7 +44,6 @@ import {
   Close as X,
   Cloud,
   CloudSun,
-  Download,
   ListBox,
   Pencil,
   Receipt,
@@ -82,6 +81,7 @@ import { MediaLightbox } from "@/components/trip/media-lightbox";
 import { ActivityMosaicOverlay } from "@/components/trip/media-mosaic-grid";
 import { MediaUploadSheet } from "@/components/trip/media-upload-sheet";
 import { PixelMediaImage } from "@/components/trip/pixel-media-image";
+import { MediaDownloadButton } from "@/components/trip/media-download-button";
 import { UserDogAvatar } from "@/components/pixel/dog-avatars";
 import { getAttachmentMediaUrls } from "@/lib/media-url";
 import type { UploadJobInput } from "@/components/trip/upload-queue";
@@ -860,6 +860,8 @@ export function ItineraryTab({
     id: string;
     url: string;
     downloadUrl: string | null;
+    mimeType?: string | null;
+    fileSize?: number | null;
     title: string;
   } | null>(null);
   const [deletingReceiptId, setDeletingReceiptId] = useState<string | null>(
@@ -2672,6 +2674,8 @@ export function ItineraryTab({
                                   id: att.id,
                                   url: previewSrc ?? media.thumbUrl ?? "",
                                   downloadUrl: media.downloadUrl,
+                                  mimeType: att.mime_type,
+                                  fileSize: att.file_size,
                                   title:
                                     att.caption ||
                                     `Hóa đơn · ${exp.title}`,
@@ -2927,18 +2931,18 @@ export function ItineraryTab({
                     <span>Xóa ảnh</span>
                   </button>
                 )}
-                {receiptPreview.downloadUrl && (
-                  <a
-                    href={receiptPreview.downloadUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Tải ảnh hóa đơn"
-                    aria-label="Tải ảnh hóa đơn"
-                    className="flex h-9 w-9 items-center justify-center border-2 border-white/40 bg-black/50 text-white hover:bg-black/80"
-                  >
-                    <Download className="h-4 w-4" />
-                  </a>
-                )}
+                <MediaDownloadButton
+                  proxyUrl={`/api/trips/${encodeURIComponent(tripId)}/attachments/${encodeURIComponent(receiptPreview.id)}?download=1`}
+                  previewUrl={receiptPreview.url}
+                  fallbackUrl={receiptPreview.downloadUrl ?? receiptPreview.url}
+                  fileName={receiptPreview.title}
+                  mimeType={receiptPreview.mimeType}
+                  fileSize={receiptPreview.fileSize}
+                  label="Tải ảnh"
+                  title="Lưu ảnh hóa đơn về máy"
+                  ariaLabel="Tải ảnh hóa đơn"
+                  className="h-9 border-2 border-white/40 bg-[#233d32] px-2.5 text-xs font-extrabold text-[#f2c068] hover:bg-[#2e5b45]"
+                />
                 <button
                   type="button"
                   onClick={() => setReceiptPreview(null)}

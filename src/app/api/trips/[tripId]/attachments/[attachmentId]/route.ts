@@ -17,8 +17,9 @@ export async function GET(
   const row = await db.queryOne<{
     storage_path: string | null;
     mime_type: string | null;
+    caption: string | null;
   }>(
-    "SELECT storage_path, mime_type FROM attachments WHERE id = ? AND trip_id = ? LIMIT 1",
+    "SELECT storage_path, mime_type, caption FROM attachments WHERE id = ? AND trip_id = ? LIMIT 1",
     [attachmentId, tripId]
   );
 
@@ -33,6 +34,26 @@ export async function GET(
 
   const contentType = row.mime_type || "application/octet-stream";
   const totalSize = buffer.byteLength;
+  const url = new URL(request.url);
+  const isDownload = url.searchParams.get("download") === "1";
+  const safeBaseName =
+    (row.caption || `traveldogs-${attachmentId.slice(0, 8)}`)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "traveldogs-media";
+  const extFromMime = contentType.split("/")[1]?.split(";")[0] || "bin";
+  const normalizedExt =
+    extFromMime === "jpeg"
+      ? "jpg"
+      : extFromMime === "quicktime"
+        ? "mov"
+        : extFromMime;
+  const downloadFileName = safeBaseName.includes(".")
+    ? safeBaseName
+    : `${safeBaseName}.${normalizedExt}`;
+
   const rangeHeader = request.headers.get("range");
 
   // Hỗ trợ HTTP Range để phát & tua video mượt khi chạy chế độ lưu cục bộ
@@ -60,14 +81,19 @@ export async function GET(
     }
   }
 
+  const headers: Record<string, string> = {
+    "Content-Type": contentType,
+    "Content-Length": String(totalSize),
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, max-age=86400, immutable",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (isDownload) {
+    headers["Content-Disposition"] = `attachment; filename="${downloadFileName}"`;
+  }
+
   return new NextResponse(new Uint8Array(buffer), {
     status: 200,
-    headers: {
-      "Content-Type": contentType,
-      "Content-Length": String(totalSize),
-      "Accept-Ranges": "bytes",
-      "Cache-Control": "private, max-age=86400, immutable",
-      "X-Content-Type-Options": "nosniff",
-    },
+    headers,
   });
 }

@@ -53,9 +53,11 @@ import { UserDogAvatar } from "@/components/pixel/dog-avatars";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
 import { ReceiptFilePicker } from "@/components/trip/receipt-file-picker";
 import { PixelMediaImage } from "@/components/trip/pixel-media-image";
+import { MediaDownloadButton } from "@/components/trip/media-download-button";
 
 interface SignedAttachment extends Attachment {
   signed_url: string | null;
+  download_url?: string | null;
 }
 
 interface ExpensesTabProps {
@@ -138,6 +140,9 @@ export function ExpensesTab({
   const [lightboxReceipt, setLightboxReceipt] = useState<{
     id: string;
     url: string;
+    downloadUrl?: string | null;
+    mimeType?: string | null;
+    fileSize?: number | null;
     caption: string;
     canDelete?: boolean;
   } | null>(null);
@@ -901,6 +906,9 @@ export function ExpensesTab({
                                 setLightboxReceipt({
                                   id: att.id,
                                   url: att.signed_url!,
+                                  downloadUrl: att.download_url ?? att.signed_url,
+                                  mimeType: att.mime_type,
+                                  fileSize: att.file_size,
                                   caption:
                                     att.caption ||
                                     (att.kind === "receipt" ? "Hóa đơn" : "Hình ảnh"),
@@ -1564,6 +1572,9 @@ export function ExpensesTab({
                               setLightboxReceipt({
                                 id: att.id,
                                 url: att.signed_url!,
+                                downloadUrl: att.download_url ?? att.signed_url,
+                                mimeType: att.mime_type,
+                                fileSize: att.file_size,
                                 caption:
                                   att.caption ||
                                   `Hóa đơn · ${selectedExpenseLive.title}`,
@@ -1699,6 +1710,22 @@ export function ExpensesTab({
                 {lightboxReceipt.caption}
               </p>
               <div className="flex shrink-0 items-center gap-2">
+                <MediaDownloadButton
+                  proxyUrl={
+                    lightboxReceipt.canDelete !== false
+                      ? `/api/trips/${encodeURIComponent(tripId)}/attachments/${encodeURIComponent(lightboxReceipt.id)}?download=1`
+                      : null
+                  }
+                  previewUrl={lightboxReceipt.url}
+                  fallbackUrl={lightboxReceipt.downloadUrl ?? lightboxReceipt.url}
+                  fileName={lightboxReceipt.caption}
+                  mimeType={lightboxReceipt.mimeType}
+                  fileSize={lightboxReceipt.fileSize}
+                  label="Tải ảnh"
+                  title="Lưu ảnh hóa đơn về máy"
+                  ariaLabel="Tải ảnh hóa đơn"
+                  className="h-10 border-2 border-[#fffdf7] bg-[#233d32] px-3 text-xs font-extrabold text-[#f2c068] hover:bg-[#2e5b45]"
+                />
                 {canEdit && lightboxReceipt.canDelete !== false && (
                   <button
                     type="button"
