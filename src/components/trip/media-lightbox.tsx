@@ -17,7 +17,6 @@ import {
   CircleInfo,
   Clock,
   Close as X,
-  Download,
   MapPin,
   Pencil,
   Play,
@@ -46,6 +45,7 @@ import { Button } from "@/components/ui/button";
 import { PixelSelect } from "@/components/ui/pixel-select";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
 import { PixelMediaImage } from "@/components/trip/pixel-media-image";
+import { MediaDownloadButton } from "@/components/trip/media-download-button";
 
 export interface MediaLightboxProps {
   tripId: string;
@@ -106,15 +106,26 @@ export function MediaLightbox({
   const addFileInputRef = useRef<HTMLInputElement | null>(null);
   const thumbStripRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const snapTimerRef = useRef<number | null>(null);
   const justSwipedRef = useRef(false);
 
   // Trạng thái thu phóng (zoom + pan) cho ảnh & vuốt ngang liền mạch kiểu carousel trên Mobile
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isZoomInteracting, setIsZoomInteracting] = useState(false);
   const [swipeOffsetX, setSwipeOffsetX] = useState(0);
   const [isSnapping, setIsSnapping] = useState(false);
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
   const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  }>({ active: false, startX: 0, startY: 0, originX: 0, originY: 0 });
+  const touchPanRef = useRef<{
     active: boolean;
     startX: number;
     startY: number;
@@ -125,7 +136,18 @@ export function MediaLightbox({
     active: boolean;
     startDist: number;
     startZoom: number;
-  }>({ active: false, startDist: 0, startZoom: 1 });
+    startPan: { x: number; y: number };
+    startMidX: number;
+    startMidY: number;
+  }>({
+    active: false,
+    startDist: 1,
+    startZoom: 1,
+    startPan: { x: 0, y: 0 },
+    startMidX: 0,
+    startMidY: 0,
+  });
+  const ignoreSwipeUntilReleaseRef = useRef(false);
   const swipeRef = useRef<{
     active: boolean;
     startX: number;
@@ -133,7 +155,11 @@ export function MediaLightbox({
     startTime: number;
     lockedAxis: "none" | "x" | "y";
   }>({ active: false, startX: 0, startY: 0, startTime: 0, lockedAxis: "none" });
-  const lastTapRef = useRef<number>(0);
+  const lastTapRef = useRef<{ time: number; x: number; y: number }>({
+    time: 0,
+    x: 0,
+    y: 0,
+  });
 
   const dayById = useMemo(() => new Map(days.map((d) => [d.id, d])), [days]);
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -183,21 +209,79 @@ export function MediaLightbox({
       ? attachments[activeIndex + 1]
       : null;
 
-  const resetZoom = useCallback(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  }, []);
+  const clampPan = useCallback(
+    (nextPan: { x: number; y: number }, targetZoom: number) => {
+      if (targetZoom <= 1.001) return { x: 0, y: 0 };
+      const stage = stageRef.current;
+      const img = imgRef.current;
+      if (!stage || !img) return nextPan;
+      const maxX = Math.max(
+        0,
+        (img.offsetWidth * targetZoom - stage.clientWidth) / 2
+      );
+      const maxY = Math.max(
+        0,
+        (img.offsetHeight * targetZoom - stage.clientHeight) / 2
+      );
+      return {
+        x: Math.max(-maxX, Math.min(maxX, nextPan.x)),
+        y: Math.max(-maxY, Math.min(maxY, nextPan.y)),
+      };
+    },
+    []
+  );
 
-  const applyZoom = useCallback((nextZoom: number) => {
-    const clamped = Math.max(
-      MIN_ZOOM,
-      Math.min(MAX_ZOOM, Number(nextZoom.toFixed(2)))
-    );
-    setZoom(clamped);
-    if (clamped <= 1) {
-      setPan({ x: 0, y: 0 });
-    }
-  }, []);
+  const commitTransform = useCallback(
+    (nextZoom: number, nextPan: { x: number; y: number }) => {
+      zoomRef.current = nextZoom;
+      panRef.current = nextPan;
+      setZoom(nextZoom);
+      setPan(nextPan);
+    },
+    []
+  );
+
+  const resetZoom = useCallback(() => {
+    setIsZoomInteracting(false);
+    commitTransform(1, { x: 0, y: 0 });
+  }, [commitTransform]);
+
+  const applyZoom = useCallback(
+    (nextZoom: number, focalPoint?: { clientX: number; clientY: number }) => {
+      const clamped = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, Number(nextZoom.toFixed(3)))
+      );
+      if (clamped <= 1.01) {
+        commitTransform(1, { x: 0, y: 0 });
+        return;
+      }
+
+      const prevZoom = zoomRef.current;
+      const prevPan = panRef.current;
+      let rawPan = prevPan;
+
+      if (focalPoint && stageRef.current) {
+        const rect = stageRef.current.getBoundingClientRect();
+        const midX = focalPoint.clientX - (rect.left + rect.width / 2);
+        const midY = focalPoint.clientY - (rect.top + rect.height / 2);
+        const ratio = clamped / prevZoom;
+        rawPan = {
+          x: midX - (midX - prevPan.x) * ratio,
+          y: midY - (midY - prevPan.y) * ratio,
+        };
+      } else if (prevZoom > 1) {
+        const ratio = (clamped - 1) / (prevZoom - 1);
+        rawPan = {
+          x: prevPan.x * ratio,
+          y: prevPan.y * ratio,
+        };
+      }
+
+      commitTransform(clamped, clampPan(rawPan, clamped));
+    },
+    [clampPan, commitTransform]
+  );
 
   useEffect(() => {
     if (!activeAttachment) return;
@@ -395,27 +479,38 @@ export function MediaLightbox({
   }
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (!canZoomImage || zoom <= 1) return;
+    // Cảm ứng được xử lý riêng trong Touch handlers để không xung đột với pinch 2 ngón
+    if (e.pointerType === "touch") return;
+    if (!canZoomImage || zoomRef.current <= 1) return;
+    setIsZoomInteracting(true);
     dragRef.current = {
       active: true,
       startX: e.clientX,
       startY: e.clientY,
-      originX: pan.x,
-      originY: pan.y,
+      originX: panRef.current.x,
+      originY: panRef.current.y,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (!dragRef.current.active) return;
-    setPan({
-      x: dragRef.current.originX + (e.clientX - dragRef.current.startX),
-      y: dragRef.current.originY + (e.clientY - dragRef.current.startY),
-    });
+    if (e.pointerType === "touch" || !dragRef.current.active) return;
+    const nextPan = clampPan(
+      {
+        x: dragRef.current.originX + (e.clientX - dragRef.current.startX),
+        y: dragRef.current.originY + (e.clientY - dragRef.current.startY),
+      },
+      zoomRef.current
+    );
+    panRef.current = nextPan;
+    setPan(nextPan);
   }
 
-  function handlePointerUp() {
+  function handlePointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.pointerType === "touch") return;
+    if (!dragRef.current.active) return;
     dragRef.current.active = false;
+    setIsZoomInteracting(false);
   }
 
   function handleTouchStart(e: React.TouchEvent<HTMLDivElement>) {
@@ -424,32 +519,79 @@ export function MediaLightbox({
       snapTimerRef.current = null;
       setIsSnapping(false);
     }
+
     if (e.touches.length === 2 && canZoomImage) {
       swipeRef.current.active = false;
+      touchPanRef.current.active = false;
+      dragRef.current.active = false;
       setSwipeOffsetX(0);
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      setIsZoomInteracting(true);
+
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dx = t0.clientX - t1.clientX;
+      const dy = t0.clientY - t1.clientY;
+      const rect = stageRef.current?.getBoundingClientRect();
+      const centerX = rect ? rect.left + rect.width / 2 : 0;
+      const centerY = rect ? rect.top + rect.height / 2 : 0;
+
       pinchRef.current = {
         active: true,
         startDist: Math.hypot(dx, dy) || 1,
-        startZoom: zoom,
+        startZoom: zoomRef.current,
+        startPan: { ...panRef.current },
+        startMidX: (t0.clientX + t1.clientX) / 2 - centerX,
+        startMidY: (t0.clientY + t1.clientY) / 2 - centerY,
       };
       return;
     }
+
     if (e.touches.length === 1) {
       const touch = e.touches[0];
+
       if (canZoomImage) {
         const now = Date.now();
-        if (now - lastTapRef.current < 280) {
-          if (zoom > 1) resetZoom();
-          else applyZoom(2.5);
-          lastTapRef.current = 0;
+        const tapDist = Math.hypot(
+          touch.clientX - lastTapRef.current.x,
+          touch.clientY - lastTapRef.current.y
+        );
+        if (now - lastTapRef.current.time < 280 && tapDist < 36) {
+          swipeRef.current.active = false;
+          touchPanRef.current.active = false;
+          setIsZoomInteracting(false);
+          if (zoomRef.current > 1.05) {
+            resetZoom();
+          } else {
+            applyZoom(2.5, { clientX: touch.clientX, clientY: touch.clientY });
+          }
+          lastTapRef.current = { time: 0, x: 0, y: 0 };
           return;
-        } else {
-          lastTapRef.current = now;
         }
+        lastTapRef.current = {
+          time: now,
+          x: touch.clientX,
+          y: touch.clientY,
+        };
       }
-      if (zoom <= 1 && attachments.length > 1) {
+
+      if (canZoomImage && zoomRef.current > 1.01) {
+        swipeRef.current.active = false;
+        setIsZoomInteracting(true);
+        touchPanRef.current = {
+          active: true,
+          startX: touch.clientX,
+          startY: touch.clientY,
+          originX: panRef.current.x,
+          originY: panRef.current.y,
+        };
+        return;
+      }
+
+      if (
+        zoomRef.current <= 1.01 &&
+        !ignoreSwipeUntilReleaseRef.current &&
+        attachments.length > 1
+      ) {
         swipeRef.current = {
           active: true,
           startX: touch.clientX,
@@ -463,15 +605,59 @@ export function MediaLightbox({
 
   function handleTouchMove(e: React.TouchEvent<HTMLDivElement>) {
     if (pinchRef.current.active && e.touches.length === 2) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const dx = t0.clientX - t1.clientX;
+      const dy = t0.clientY - t1.clientY;
       const dist = Math.hypot(dx, dy);
       const ratio = dist / pinchRef.current.startDist;
-      applyZoom(pinchRef.current.startZoom * ratio);
+      const nextZoom = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, pinchRef.current.startZoom * ratio)
+      );
+
+      if (nextZoom <= 1.005) {
+        commitTransform(1, { x: 0, y: 0 });
+        return;
+      }
+
+      const rect = stageRef.current?.getBoundingClientRect();
+      const centerX = rect ? rect.left + rect.width / 2 : 0;
+      const centerY = rect ? rect.top + rect.height / 2 : 0;
+      const midX = (t0.clientX + t1.clientX) / 2 - centerX;
+      const midY = (t0.clientY + t1.clientY) / 2 - centerY;
+      const scaleRatio = nextZoom / pinchRef.current.startZoom;
+
+      const rawPan = {
+        x:
+          midX -
+          (pinchRef.current.startMidX - pinchRef.current.startPan.x) *
+            scaleRatio,
+        y:
+          midY -
+          (pinchRef.current.startMidY - pinchRef.current.startPan.y) *
+            scaleRatio,
+      };
+
+      commitTransform(nextZoom, clampPan(rawPan, nextZoom));
       return;
     }
 
-    if (swipeRef.current.active && e.touches.length === 1 && zoom <= 1) {
+    if (touchPanRef.current.active && e.touches.length === 1 && zoomRef.current > 1) {
+      const touch = e.touches[0];
+      const nextPan = clampPan(
+        {
+          x: touchPanRef.current.originX + (touch.clientX - touchPanRef.current.startX),
+          y: touchPanRef.current.originY + (touch.clientY - touchPanRef.current.startY),
+        },
+        zoomRef.current
+      );
+      panRef.current = nextPan;
+      setPan(nextPan);
+      return;
+    }
+
+    if (swipeRef.current.active && e.touches.length === 1 && zoomRef.current <= 1.01) {
       const touch = e.touches[0];
       const dx = touch.clientX - swipeRef.current.startX;
       const dy = touch.clientY - swipeRef.current.startY;
@@ -499,8 +685,62 @@ export function MediaLightbox({
     }
   }
 
-  function handleTouchEnd() {
-    pinchRef.current.active = false;
+  function handleTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
+    if (pinchRef.current.active) {
+      pinchRef.current.active = false;
+
+      if (e.touches.length === 1) {
+        ignoreSwipeUntilReleaseRef.current = true;
+        if (zoomRef.current > 1.05) {
+          const remaining = e.touches[0];
+          touchPanRef.current = {
+            active: true,
+            startX: remaining.clientX,
+            startY: remaining.clientY,
+            originX: panRef.current.x,
+            originY: panRef.current.y,
+          };
+          return;
+        }
+        setIsZoomInteracting(false);
+        commitTransform(1, { x: 0, y: 0 });
+        return;
+      }
+
+      ignoreSwipeUntilReleaseRef.current = false;
+      setIsZoomInteracting(false);
+      if (zoomRef.current <= 1.05) {
+        commitTransform(1, { x: 0, y: 0 });
+      } else {
+        commitTransform(
+          zoomRef.current,
+          clampPan(panRef.current, zoomRef.current)
+        );
+      }
+      return;
+    }
+
+    if (touchPanRef.current.active) {
+      touchPanRef.current.active = false;
+      if (e.touches.length === 0) {
+        ignoreSwipeUntilReleaseRef.current = false;
+        setIsZoomInteracting(false);
+        if (zoomRef.current <= 1.05) {
+          commitTransform(1, { x: 0, y: 0 });
+        } else {
+          commitTransform(
+            zoomRef.current,
+            clampPan(panRef.current, zoomRef.current)
+          );
+        }
+      }
+      return;
+    }
+
+    if (e.touches.length === 0) {
+      ignoreSwipeUntilReleaseRef.current = false;
+    }
+
     if (!swipeRef.current.active) return;
 
     const wasHorizontal = swipeRef.current.lockedAxis === "x";
@@ -716,16 +956,17 @@ export function MediaLightbox({
           )}
 
           {!isPending && media.downloadUrl && (
-            <a
-              href={media.downloadUrl}
-              target="_blank"
-              rel="noreferrer"
-              title="Tải bản gốc"
-              aria-label="Tải bản gốc"
-              className="flex h-8 w-8 items-center justify-center border border-white/30 bg-black/25 backdrop-blur-sm text-white hover:bg-black/45"
-            >
-              <Download className="h-4 w-4" />
-            </a>
+            <MediaDownloadButton
+              proxyUrl={`/api/trips/${encodeURIComponent(tripId)}/attachments/${encodeURIComponent(activeAttachment.id)}?download=1`}
+              previewUrl={media.isVideo ? null : media.previewUrl}
+              fallbackUrl={media.downloadUrl}
+              fileName={activeAttachment.caption || (media.isVideo ? "video-ky-niem" : "anh-ky-niem")}
+              mimeType={activeAttachment.mime_type}
+              fileSize={activeAttachment.file_size}
+              title="Lưu ảnh / video về máy"
+              ariaLabel="Tải bản gốc"
+              className="h-9 w-9 sm:h-8 sm:w-8 border border-white/30 bg-black/25 backdrop-blur-sm text-white hover:bg-black/45"
+            />
           )}
 
           {!isPending && (
@@ -771,10 +1012,13 @@ export function MediaLightbox({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
         className={cn(
           "relative flex flex-1 min-h-0 items-center justify-center overflow-hidden select-none",
-          canZoomImage && zoom > 1
-            ? "cursor-grab active:cursor-grabbing touch-none"
+          canZoomImage
+            ? zoom > 1
+              ? "cursor-grab active:cursor-grabbing touch-none"
+              : "touch-none"
             : "touch-pan-y"
         )}
       >
@@ -904,22 +1148,29 @@ export function MediaLightbox({
               )
             ) : (
               <img
+                ref={imgRef}
                 src={media.previewUrl ?? ""}
                 alt={activeAttachment.caption || "Ảnh kỷ niệm"}
                 referrerPolicy="no-referrer"
                 draggable={false}
-                onDoubleClick={() => {
-                  if (zoom > 1) resetZoom();
-                  else applyZoom(2.5);
+                onDoubleClick={(e) => {
+                  setIsZoomInteracting(false);
+                  if (zoomRef.current > 1.05) resetZoom();
+                  else
+                    applyZoom(2.5, {
+                      clientX: e.clientX,
+                      clientY: e.clientY,
+                    });
                 }}
-                style={
-                  zoom > 1
-                    ? {
-                        transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-                      }
-                    : undefined
-                }
-                className="max-h-full max-w-full object-contain transition-transform duration-75 will-change-transform"
+                style={{
+                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                }}
+                className={cn(
+                  "max-h-full max-w-full object-contain will-change-transform",
+                  isZoomInteracting
+                    ? "transition-none"
+                    : "transition-transform duration-200 ease-out"
+                )}
               />
             )}
           </div>
