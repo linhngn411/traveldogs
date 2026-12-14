@@ -78,6 +78,7 @@ interface InteractivePinMapProps {
 interface OsmRouteGeometryState {
   loading: boolean;
   coordinates: Array<[number, number]>;
+  legCoordinates: Array<Array<[number, number]>>;
   distanceKm: number | null;
   durationMin: number | null;
   source: "osrm" | "estimate" | null;
@@ -222,10 +223,12 @@ export function InteractivePinMap({
   const [osmRoute, setOsmRoute] = useState<OsmRouteGeometryState>({
     loading: false,
     coordinates: [],
+    legCoordinates: [],
     distanceKm: null,
     durationMin: null,
     source: null,
   });
+  const [focusedStopIdx, setFocusedStopIdx] = useState<number | null>(null);
 
   const hasMultiStop = Boolean(multiStopRoute);
 
@@ -353,10 +356,22 @@ export function InteractivePinMap({
 
   // Gọi OSRM route geometry qua API nội bộ để vẽ đường thực tế bám theo phố trên OpenStreetMap
   useEffect(() => {
+    setFocusedStopIdx(null);
+    const buildStraightLegs = (
+      stops: Array<{ lat: number; lng: number }>
+    ): Array<Array<[number, number]>> =>
+      stops.slice(0, -1).map((s, i) => [
+        [s.lat, s.lng],
+        [stops[i + 1].lat, stops[i + 1].lng],
+      ]);
+
     if (!activeRouteRequest || activeRouteRequest.stops.length > MAX_ROUTE_API_STOPS) {
       setOsmRoute({
         loading: false,
         coordinates: activeRouteRequest?.stops.map((s) => [s.lat, s.lng]) ?? [],
+        legCoordinates: activeRouteRequest
+          ? buildStraightLegs(activeRouteRequest.stops)
+          : [],
         distanceKm: null,
         durationMin: null,
         source: activeRouteRequest ? "estimate" : null,
@@ -381,9 +396,14 @@ export function InteractivePinMap({
       .then((data) => {
         if (cancelled) return;
         if (data && Array.isArray(data.geometry) && data.geometry.length >= 2) {
+          const parsedLegs =
+            Array.isArray(data.legGeometries) && data.legGeometries.length > 0
+              ? (data.legGeometries as Array<Array<[number, number]>>)
+              : buildStraightLegs(activeRouteRequest.stops);
           setOsmRoute({
             loading: false,
             coordinates: data.geometry as Array<[number, number]>,
+            legCoordinates: parsedLegs,
             distanceKm:
               typeof data.routeDistanceKm === "number"
                 ? data.routeDistanceKm
@@ -398,6 +418,7 @@ export function InteractivePinMap({
           setOsmRoute({
             loading: false,
             coordinates: activeRouteRequest.stops.map((s) => [s.lat, s.lng]),
+            legCoordinates: buildStraightLegs(activeRouteRequest.stops),
             distanceKm: null,
             durationMin: null,
             source: "estimate",
@@ -409,6 +430,7 @@ export function InteractivePinMap({
         setOsmRoute({
           loading: false,
           coordinates: activeRouteRequest.stops.map((s) => [s.lat, s.lng]),
+          legCoordinates: buildStraightLegs(activeRouteRequest.stops),
           distanceKm: null,
           durationMin: null,
           source: "estimate",
@@ -421,7 +443,7 @@ export function InteractivePinMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeRequestKey]);
 
-  // Vẽ tuyến đường polyline + ghim thứ tự A/B hoặc 1..N lên OpenStreetMap và zoom vừa khung
+  // Vẽ tuyến đường polyline + ghim thứ tự A/B hoặc 1..N lên OpenStreetMap; highlight chặng đang chọn
   useEffect(() => {
     const map = mapRef.current;
     const routeGroup = routeLayerRef.current;
@@ -434,26 +456,78 @@ export function InteractivePinMap({
 
     const latLngs = osmRoute.coordinates.map(([lat, lng]) => L.latLng(lat, lng));
     const isEstimate = osmRoute.source === "estimate";
+    const activeLegIdx =
+      activeRouteRequest.kind === "multi" &&
+      focusedStopIdx !== null &&
+      focusedStopIdx > 0 &&
+      osmRoute.legCoordinates[focusedStopIdx - 1]?.length >= 2
+        ? focusedStopIdx - 1
+        : null;
 
-    // Viền ngoài tối đậm kiểu bản đồ game pixel
-    L.polyline(latLngs, {
-      color: "#162920",
-      weight: 8,
-      opacity: 0.9,
-      lineCap: "square",
-      lineJoin: "miter",
-      dashArray: isEstimate ? "10 8" : undefined,
-    }).addTo(routeGroup);
+    if (activeLegIdx !== null) {
+      // 1. Vẽ các chặng khác mờ đi để giữ bối cảnh toàn tuyến
+      osmRoute.legCoordinates.forEach((legPts, legIdx) => {
+        if (legIdx === activeLegIdx || legPts.length < 2) return;
+        const pts = legPts.map(([lat, lng]) => L.latLng(lat, lng));
+        L.polyline(pts, {
+          color: "#162920",
+          weight: 5,
+          opacity: 0.22,
+          lineCap: "square",
+          lineJoin: "miter",
+          dashArray: isEstimate ? "10 8" : undefined,
+        }).addTo(routeGroup);
+        L.polyline(pts, {
+          color: "#b94e2a",
+          weight: 2.5,
+          opacity: 0.3,
+          lineCap: "square",
+          lineJoin: "miter",
+          dashArray: isEstimate ? "10 8" : undefined,
+        }).addTo(routeGroup);
+      });
 
-    // Lõi tuyến đường nổi bật màu Lửa Trại
-    L.polyline(latLngs, {
-      color: "#b94e2a",
-      weight: 4,
-      opacity: 1,
-      lineCap: "square",
-      lineJoin: "miter",
-      dashArray: isEstimate ? "10 8" : undefined,
-    }).addTo(routeGroup);
+      // 2. Vẽ chặng đang chọn (điểm trước -> điểm vừa bấm) nổi bật rõ nét lên trên cùng
+      const activePts = osmRoute.legCoordinates[activeLegIdx].map(
+        ([lat, lng]) => L.latLng(lat, lng)
+      );
+      L.polyline(activePts, {
+        color: "#162920",
+        weight: 10,
+        opacity: 0.95,
+        lineCap: "square",
+        lineJoin: "miter",
+        dashArray: isEstimate ? "10 8" : undefined,
+      }).addTo(routeGroup);
+      L.polyline(activePts, {
+        color: "#e65222",
+        weight: 5,
+        opacity: 1,
+        lineCap: "square",
+        lineJoin: "miter",
+        dashArray: isEstimate ? "10 8" : undefined,
+      }).addTo(routeGroup);
+    } else {
+      // Viền ngoài tối đậm kiểu bản đồ game pixel
+      L.polyline(latLngs, {
+        color: "#162920",
+        weight: 8,
+        opacity: 0.9,
+        lineCap: "square",
+        lineJoin: "miter",
+        dashArray: isEstimate ? "10 8" : undefined,
+      }).addTo(routeGroup);
+
+      // Lõi tuyến đường nổi bật màu Lửa Trại
+      L.polyline(latLngs, {
+        color: "#b94e2a",
+        weight: 4,
+        opacity: 1,
+        lineCap: "square",
+        lineJoin: "miter",
+        dashArray: isEstimate ? "10 8" : undefined,
+      }).addTo(routeGroup);
+    }
 
     // Đánh dấu từng điểm dừng trên tuyến (A -> B hoặc 1 -> 2 -> 3...). Điểm lặp lại nhiều lần hiện nhiều số.
     const total = activeRouteRequest.stops.length;
@@ -474,6 +548,10 @@ export function InteractivePinMap({
           : idxs.map((i) => String(i + 1)).join(",");
       const first = idxs[0];
       const last = idxs[idxs.length - 1];
+      const isInActiveLeg =
+        activeLegIdx === null ||
+        idxs.includes(activeLegIdx) ||
+        idxs.includes(activeLegIdx + 1);
       const accent =
         first === 0
           ? "#2f5d73"
@@ -482,20 +560,43 @@ export function InteractivePinMap({
             : "#b94e2a";
       L.marker([stop.lat, stop.lng], {
         icon: createRouteStopIcon(badge, stop.name, accent),
-        zIndexOffset: 750 + first,
+        opacity: isInActiveLeg ? 1 : 0.45,
+        zIndexOffset: (isInActiveLeg ? 900 : 750) + first,
       }).addTo(routeGroup);
     });
 
-    const bounds = L.latLngBounds(latLngs);
-    if (bounds.isValid()) {
-      map.fitBounds(bounds, {
-        paddingTopLeft: [36, 48],
-        paddingBottomRight: [56, 210],
-        maxZoom: 16,
-        animate: true,
-      });
+    if (activeLegIdx !== null) {
+      const activeBounds = L.latLngBounds(
+        osmRoute.legCoordinates[activeLegIdx].map(([lat, lng]) =>
+          L.latLng(lat, lng)
+        )
+      );
+      if (activeBounds.isValid()) {
+        map.fitBounds(activeBounds, {
+          paddingTopLeft: [44, 56],
+          paddingBottomRight: [60, 220],
+          maxZoom: 16,
+          animate: true,
+        });
+      }
+    } else if (focusedStopIdx === null) {
+      const bounds = L.latLngBounds(latLngs);
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, {
+          paddingTopLeft: [36, 48],
+          paddingBottomRight: [56, 210],
+          maxZoom: 16,
+          animate: true,
+        });
+      }
     }
-  }, [activeRouteRequest, osmRoute.coordinates, osmRoute.source]);
+  }, [
+    activeRouteRequest,
+    osmRoute.coordinates,
+    osmRoute.legCoordinates,
+    osmRoute.source,
+    focusedStopIdx,
+  ]);
 
   // Di chuyển bản đồ khi người dùng tìm kiếm, định vị GPS hoặc chọn địa điểm (khi không ở chế độ vẽ tuyến)
   useEffect(() => {
@@ -658,12 +759,15 @@ export function InteractivePinMap({
           distanceKm={osmRoute.distanceKm}
           durationMin={osmRoute.durationMin}
           zIndexClass="z-[400]"
-          onFocusStop={(stop) => {
-            const map = mapRef.current;
-            if (!map) return;
-            map.flyTo([stop.lat, stop.lng], Math.max(map.getZoom(), 16), {
-              duration: 0.6,
-            });
+          onFocusStop={(stop, index) => {
+            setFocusedStopIdx(index);
+            if (index === 0) {
+              const map = mapRef.current;
+              if (!map) return;
+              map.flyTo([stop.lat, stop.lng], Math.max(map.getZoom(), 16), {
+                duration: 0.6,
+              });
+            }
           }}
           onMoveStop={onMoveMultiStop}
           onRemoveStop={onRemoveMultiStop}

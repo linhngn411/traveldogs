@@ -4,7 +4,6 @@ import { useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Check,
   ChevronDown,
   ChevronUp,
   Loader2,
@@ -39,7 +38,6 @@ interface RoutePanelProps {
 export function RoutePanel({
   route,
   places,
-  canEdit,
   loading = false,
   distanceKm = null,
   durationMin = null,
@@ -49,7 +47,6 @@ export function RoutePanel({
   onRemoveStop,
   onAddPlace,
   onOptimize,
-  onApplyToDay,
   onClose,
 }: RoutePanelProps) {
   const [expanded, setExpanded] = useState(true);
@@ -279,7 +276,14 @@ export function RoutePanel({
                           </div>
                         </div>
                         {leg && idx < route.stops.length - 1 && (
-                          <div className="flex items-center gap-1.5 pl-4 py-0.5 text-[10px] font-semibold tabular-nums text-bamboo-600">
+                          <div
+                            className={cn(
+                              "flex items-center gap-1.5 pl-4 py-0.5 text-[10px] tabular-nums",
+                              focusIdx !== null && idx === focusIdx - 1
+                                ? "font-extrabold text-[#b94e2a]"
+                                : "font-semibold text-bamboo-600"
+                            )}
+                          >
                             <span>↓</span>
                             <span>
                               {leg.distanceKm} km · ~{leg.durationMin} phút
@@ -311,28 +315,6 @@ export function RoutePanel({
                   >
                     Điểm tiếp <ArrowDown className="h-3.5 w-3.5 -rotate-90" />
                   </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {canEdit &&
-                    route.dayId &&
-                    route.stops.filter((s) => Boolean(s.itemId))
-                      .length >= 2 &&
-                    onApplyToDay && (
-                      <button
-                        type="button"
-                        disabled={route.applyingOrder}
-                        onClick={onApplyToDay}
-                        className="flex h-9 items-center justify-center gap-1.5 border-2 border-[#162920] bg-[#233d32] px-3 text-xs font-bold text-[#f6f1e3] shadow-[2px_2px_0_#162920] hover:bg-[#182d24] active:translate-y-[1px] transition cursor-pointer disabled:opacity-60"
-                      >
-                        {route.applyingOrder ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5 text-[#f2c068]" />
-                        )}
-                        <span>Áp dụng vào lịch ngày</span>
-                      </button>
-                    )}
                 </div>
               </>
             )}

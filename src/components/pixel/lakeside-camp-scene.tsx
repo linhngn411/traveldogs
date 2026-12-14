@@ -216,18 +216,18 @@ const STORAGE_KEY = "traveldogs:minimal-pixel-scene-v2";
 const SCENE_CHANGE_EVENT = "traveldogs:camp-scene-change";
 const BACKDROP_OVERRIDE_EVENT = "traveldogs:backdrop-override";
 
-let activeBackdropOverride: CampSceneId | null = null;
+let activeBackdropOverride: string | null = null;
 
 /**
- * Đặt tạm thời nền toàn trang theo Thumbnail của Project đang mở.
- * Truyền `null` khi rời Project để quay về cảnh nền mặc định ở Trang chủ.
+ * Đặt tạm thời nền toàn trang theo Thumbnail của Dự án đang mở (cảnh Pixel hoặc ảnh upload riêng).
+ * Truyền `null` khi rời Dự án để quay về cảnh nền mặc định ở Trang chủ.
  */
-export function setProjectBackdropScene(sceneId: CampSceneId | null) {
-  activeBackdropOverride = sceneId;
+export function setProjectBackdropScene(value: string | null) {
+  activeBackdropOverride = value;
   if (typeof window !== "undefined") {
     window.dispatchEvent(
-      new CustomEvent<CampSceneId | null>(BACKDROP_OVERRIDE_EVENT, {
-        detail: sceneId,
+      new CustomEvent<string | null>(BACKDROP_OVERRIDE_EVENT, {
+        detail: value,
       })
     );
   }
@@ -452,13 +452,13 @@ export function LakesideCampBanner({
 export function PixelCampBackdrop() {
   const pathname = usePathname();
   const [globalSceneId, setGlobalSceneId] = useState<CampSceneId>("lakeside-camp");
-  const [overrideSceneId, setOverrideSceneId] = useState<CampSceneId | null>(
+  const [overrideBackdrop, setOverrideBackdrop] = useState<string | null>(
     () => activeBackdropOverride
   );
 
   useEffect(() => {
     setGlobalSceneId(readSavedScene("lakeside-camp"));
-    setOverrideSceneId(activeBackdropOverride);
+    setOverrideBackdrop(activeBackdropOverride);
 
     const onSync = (e: Event) => {
       const next = (e as CustomEvent<CampSceneId>).detail;
@@ -467,11 +467,14 @@ export function PixelCampBackdrop() {
       }
     };
     const onOverride = (e: Event) => {
-      const next = (e as CustomEvent<CampSceneId | null>).detail;
-      if (next && CAMP_SCENES.some((s) => s.id === next)) {
-        setOverrideSceneId(next);
+      const next = (e as CustomEvent<string | null>).detail;
+      if (
+        next &&
+        (isCustomThumbnailUrl(next) || CAMP_SCENES.some((s) => s.id === next))
+      ) {
+        setOverrideBackdrop(next);
       } else {
-        setOverrideSceneId(null);
+        setOverrideBackdrop(null);
       }
     };
     const onStorage = (e: StorageEvent) => {
@@ -490,7 +493,24 @@ export function PixelCampBackdrop() {
     };
   }, []);
 
-  const effectiveId = overrideSceneId ?? globalSceneId;
+  if (overrideBackdrop && isCustomThumbnailUrl(overrideBackdrop)) {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
+      >
+        <img
+          src={overrideBackdrop}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover scale-[1.04] blur-[4px]"
+        />
+        <div className="absolute inset-0 bg-[#f3ede0]/50" />
+      </div>
+    );
+  }
+
+  const effectiveId = (overrideBackdrop as CampSceneId | null) ?? globalSceneId;
   const current =
     CAMP_SCENES.find((s) => s.id === effectiveId) ?? CAMP_SCENES[0];
 
@@ -546,7 +566,17 @@ function CampScenePreview({
   return <img src={scene.image} alt="" style={style} className={className} />;
 }
 
-/** Thumbnail Pixel Art cho từng thẻ dự án trên Trang chủ. */
+export function isCustomThumbnailUrl(value?: string | null): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  return (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://")
+  );
+}
+
+/** Thumbnail Pixel Art (hoặc ảnh upload riêng) cho từng thẻ dự án trên Trang chủ. */
 export function TripPixelThumbnail({
   thumbnail,
   icon,
@@ -558,6 +588,7 @@ export function TripPixelThumbnail({
   index?: number;
   className?: string;
 }) {
+  const customUrl = isCustomThumbnailUrl(thumbnail) ? thumbnail!.trim() : null;
   const picked = resolveTripScene(thumbnail, icon, index);
 
   return (
@@ -568,10 +599,19 @@ export function TripPixelThumbnail({
         className
       )}
     >
-      <CampScenePreview
-        scene={picked}
-        className="h-full w-full object-cover pixelated transition-transform duration-500 group-hover:scale-105"
-      />
+      {customUrl ? (
+        <img
+          src={customUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
+      ) : (
+        <CampScenePreview
+          scene={picked}
+          className="h-full w-full object-cover pixelated transition-transform duration-500 group-hover:scale-105"
+        />
+      )}
     </div>
   );
 }

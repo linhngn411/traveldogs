@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import type { UploadJobInput } from "@/components/trip/upload-queue";
 import {
@@ -43,6 +44,7 @@ import { computeFundSummary } from "@/lib/settlement";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PixelSelect } from "@/components/ui/pixel-select";
+import { PixelDateInput } from "@/components/ui/pixel-date-input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { VndInput } from "@/components/ui/vnd-input";
@@ -123,13 +125,19 @@ export function ExpensesTab({
   onEnqueueUpload,
 }: ExpensesTabProps) {
   const [subTab, setSubTab] = useState<"list" | "fund" | "receipts">("list");
-  const [itemFilter, setItemFilter] = useState<string>("all");
   const [signedAttachments, setSignedAttachments] = useState<SignedAttachment[]>([]);
   const [loadingAttachments, setLoadingAttachments] = useState(false);
 
   const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
   const [updatingSource, setUpdatingSource] = useState(false);
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxReceipt, setLightboxReceipt] = useState<{
+    id: string;
+    url: string;
+    caption: string;
+  } | null>(null);
+  const [deletingReceiptId, setDeletingReceiptId] = useState<string | null>(
+    null
+  );
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [confirmState, setConfirmState] = useState<{
     title: string;
@@ -216,30 +224,6 @@ export function ExpensesTab({
       : budgetVnd > 0
         ? Math.round((fundSummary.totalSpentVnd / budgetVnd) * 100)
         : 0;
-
-  const filteredExpenses = useMemo(() => {
-    if (itemFilter === "all") return expenses;
-    if (itemFilter === "none") return expenses.filter((e) => !e.itinerary_item_id);
-    return expenses.filter((e) => e.itinerary_item_id === itemFilter);
-  }, [expenses, itemFilter]);
-
-  const itemsWithExpenses = useMemo(() => {
-    const sums = new Map<string, number>();
-    for (const e of expenses) {
-      if (!e.itinerary_item_id) continue;
-      sums.set(
-        e.itinerary_item_id,
-        (sums.get(e.itinerary_item_id) ?? 0) + e.amount_vnd
-      );
-    }
-    return Array.from(sums.entries())
-      .map(([itemId, total]) => ({
-        item: itemById.get(itemId),
-        total,
-      }))
-      .filter((x): x is { item: ItineraryItem; total: number } => Boolean(x.item))
-      .sort((a, b) => b.total - a.total);
-  }, [expenses, itemById]);
 
   const attachmentsByExpenseId = useMemo(() => {
     const map = new Map<string, SignedAttachment[]>();
@@ -654,43 +638,7 @@ export function ExpensesTab({
           {/* TAB 1: DANH SÁCH CHI TIÊU */}
           {(subTab === "list" || subTab === "fund") && (
             <div className={cn("space-y-3", subTab === "fund" && "hidden lg:block")}>
-              {/* Lọc nhanh theo hoạt động đã phát sinh chi phí */}
-              {itemsWithExpenses.length > 0 && (
-                <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setItemFilter("all")}
-                    className={cn(
-                      "shrink-0 rounded-none border-2 px-3 py-1.5 text-xs font-bold cursor-pointer",
-                      itemFilter === "all"
-                        ? "border-[#241d18] bg-[#6b442a] text-white shadow-[2px_2px_0_#241d18]"
-                        : "border-[#241d18] bg-[#fffdf7] text-bamboo-700 hover:bg-[#f3ede0]"
-                    )}
-                  >
-                    Tất cả hoạt động
-                  </button>
-                  {itemsWithExpenses.map(({ item, total }) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setItemFilter(item.id)}
-                      className={cn(
-                        "inline-flex shrink-0 items-center gap-1 rounded-none border-2 px-3 py-1.5 text-xs font-bold cursor-pointer",
-                        itemFilter === item.id
-                          ? "border-[#241d18] bg-[#6b442a] text-white shadow-[2px_2px_0_#241d18]"
-                          : "border-[#241d18] bg-[#fffdf7] text-bamboo-700 hover:bg-[#f3ede0]"
-                      )}
-                    >
-                      <Calendar className="h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        {item.title} ({formatShortVnd(total)})
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {filteredExpenses.length === 0 ? (
+              {expenses.length === 0 ? (
                 <div className="pixel-panel p-8 text-center space-y-3">
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-none border-2 border-[#241d18] bg-[#e7decb] text-bamboo-800 shadow-[2px_2px_0_#241d18]">
                     <Wallet className="h-6 w-6" />
@@ -705,7 +653,7 @@ export function ExpensesTab({
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {filteredExpenses.map((exp) => {
+                  {expenses.map((exp) => {
                     const meta = CATEGORY_META[exp.category] ?? CATEGORY_META.other;
                     const linkedItem = exp.itinerary_item_id
                       ? itemById.get(exp.itinerary_item_id)
@@ -833,7 +781,15 @@ export function ExpensesTab({
                         <button
                           type="button"
                           onClick={() =>
-                            !att.upload_status && setLightboxUrl(att.signed_url)
+                            att.signed_url &&
+                            !att.upload_status &&
+                            setLightboxReceipt({
+                              id: att.id,
+                              url: att.signed_url,
+                              caption:
+                                att.caption ||
+                                (att.kind === "receipt" ? "Hóa đơn" : "Hình ảnh"),
+                            })
                           }
                           className="relative block aspect-square w-full overflow-hidden cursor-pointer"
                         >
@@ -1244,13 +1200,14 @@ export function ExpensesTab({
             <label className="text-xs font-bold text-bamboo-950">
               Ngày góp quỹ *
             </label>
-            <input
-              type="date"
-              required
-              value={fundDate}
-              onChange={(e) => setFundDate(e.target.value)}
-              className="mt-1 w-full px-3.5 py-2.5 text-sm tabular-nums"
-            />
+            <div className="mt-1">
+              <PixelDateInput
+                ariaLabel="Ngày góp quỹ"
+                value={fundDate}
+                onChange={setFundDate}
+                allowClear={false}
+              />
+            </div>
           </div>
 
           <div>
@@ -1468,19 +1425,59 @@ export function ExpensesTab({
                 {(attachmentsByExpenseId.get(selectedExpenseLive.id) ?? []).map(
                   (att) =>
                     att.signed_url && (
-                      <button
+                      <div
                         key={att.id}
-                        type="button"
-                        onClick={() => setLightboxUrl(att.signed_url)}
-                        className="overflow-hidden border-2 border-[#241d18] aspect-square cursor-pointer"
+                        className="relative aspect-square overflow-hidden border-2 border-[#241d18] bg-[#161918]"
                       >
-                        <img
-                          src={att.signed_url}
-                          alt="Hóa đơn"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxReceipt({
+                              id: att.id,
+                              url: att.signed_url!,
+                              caption:
+                                att.caption ||
+                                `Hóa đơn · ${selectedExpenseLive.title}`,
+                            })
+                          }
+                          className="h-full w-full cursor-pointer"
+                        >
+                          <img
+                            src={att.signed_url}
+                            alt="Hóa đơn"
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
+                        {canEdit && !att.upload_status && (
+                          <button
+                            type="button"
+                            disabled={deletingReceiptId === att.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmState({
+                                title: "Xác nhận xóa ảnh hóa đơn?",
+                                description:
+                                  "Xóa vĩnh viễn ảnh hóa đơn này khỏi khoản chi?",
+                                confirmLabel: "Xóa ảnh",
+                                onConfirm: async () => {
+                                  setDeletingReceiptId(att.id);
+                                  try {
+                                    await handleDeleteAttachment(att.id);
+                                  } finally {
+                                    setDeletingReceiptId(null);
+                                  }
+                                },
+                              });
+                            }}
+                            aria-label="Xóa ảnh hóa đơn"
+                            title="Xóa ảnh hóa đơn"
+                            className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center border-2 border-[#241d18] bg-[#b44c43] text-white shadow-[1px_1px_0_#241d18] hover:bg-[#993d35] cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     )
                 )}
               </div>
@@ -1522,29 +1519,81 @@ export function ExpensesTab({
         )}
       </BottomSheet>
 
-      {/* Lightbox xem ảnh hóa đơn toàn màn hình */}
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxUrl(null)}
-            aria-label="Đóng ảnh"
-            className="absolute top-4 right-4 flex h-11 w-11 items-center justify-center border-2 border-[#fffdf7] bg-[#241d18] text-white cursor-pointer"
+      {/* Lightbox xem ảnh hóa đơn toàn màn hình (Portal z-[95] luôn nằm trên BottomSheet chi tiết) */}
+      {lightboxReceipt &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            data-top-layer-modal="true"
+            role="dialog"
+            aria-modal="true"
+            aria-label={lightboxReceipt.caption}
+            className="pointer-events-auto fixed inset-0 z-[1100] flex flex-col bg-black/90 p-3 pb-safe"
+            onClick={() => setLightboxReceipt(null)}
           >
-            <X className="h-6 w-6" />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="Hóa đơn phóng lớn"
-            referrerPolicy="no-referrer"
-            className="max-h-[88dvh] max-w-full object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
+            <div
+              style={{
+                paddingTop: "calc(env(safe-area-inset-top, 0px) + 0.5rem)",
+              }}
+              className="flex items-center justify-between gap-2 pb-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <p className="truncate text-xs font-extrabold text-white">
+                {lightboxReceipt.caption}
+              </p>
+              <div className="flex shrink-0 items-center gap-2">
+                {canEdit && (
+                  <button
+                    type="button"
+                    disabled={deletingReceiptId === lightboxReceipt.id}
+                    onClick={() => {
+                      const target = lightboxReceipt;
+                      setLightboxReceipt(null);
+                      setConfirmState({
+                        title: "Xác nhận xóa ảnh hóa đơn?",
+                        description:
+                          "Xóa vĩnh viễn ảnh hóa đơn này khỏi khoản chi?",
+                        confirmLabel: "Xóa ảnh",
+                        onConfirm: async () => {
+                          setDeletingReceiptId(target.id);
+                          try {
+                            await handleDeleteAttachment(target.id);
+                          } finally {
+                            setDeletingReceiptId(null);
+                          }
+                        },
+                      });
+                    }}
+                    aria-label="Xóa ảnh hóa đơn"
+                    title="Xóa ảnh hóa đơn"
+                    className="inline-flex h-10 items-center gap-1.5 border-2 border-[#fffdf7] bg-[#b44c43] px-3 text-xs font-extrabold text-white hover:bg-[#993d35] cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    <span>Xóa ảnh</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLightboxReceipt(null)}
+                  aria-label="Đóng ảnh"
+                  className="flex h-10 w-10 items-center justify-center border-2 border-[#fffdf7] bg-[#241d18] text-white cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+              <img
+                src={lightboxReceipt.url}
+                alt="Hóa đơn phóng lớn"
+                referrerPolicy="no-referrer"
+                className="max-h-full max-w-full object-contain"
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>
+          </div>,
+          document.body
+        )}
 
       <ConfirmDialog
         open={Boolean(confirmState)}

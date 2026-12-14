@@ -208,26 +208,22 @@ export function MediaUploadSheet({
         <div className="grid grid-cols-2 gap-2.5 pt-1">
           <button
             type="button"
-            onClick={() => cameraInputRef.current?.click()}
-            className="flex min-h-[76px] flex-col items-center justify-center gap-1.5 border-2 border-[#241d18] bg-[#b94e2a] px-3 py-3 text-center text-xs font-extrabold text-[#fffdf7] shadow-[inset_2px_2px_0_#dd724d,inset_-2px_-2px_0_#7d3117,3px_3px_0_#241d18] hover:bg-[#9e3f20] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition cursor-pointer"
-          >
-            <Camera className="h-6 w-6 shrink-0" />
-            <span>Chụp ảnh</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => libraryInputRef.current?.click()}
             className="flex min-h-[76px] flex-col items-center justify-center gap-1.5 border-2 border-[#241d18] bg-[#efe7d6] px-3 py-3 text-center text-xs font-extrabold text-[#241d18] shadow-[inset_2px_2px_0_#fffdf7,inset_-2px_-2px_0_#d4c7ac,3px_3px_0_#241d18] hover:bg-[#e7decb] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition cursor-pointer"
           >
             <Images className="h-6 w-6 shrink-0 text-[#2f5d73]" />
             <span>Chọn ảnh / video</span>
           </button>
-        </div>
 
-        <p className="text-center text-[11px] font-semibold text-[#554b41]">
-          Giữ nguyên 100% chất lượng gốc · Tự động tải ngầm lên Google Drive
-        </p>
+          <button
+            type="button"
+            onClick={() => cameraInputRef.current?.click()}
+            className="flex min-h-[76px] flex-col items-center justify-center gap-1.5 border-2 border-[#241d18] bg-[#b94e2a] px-3 py-3 text-center text-xs font-extrabold text-[#fffdf7] shadow-[inset_2px_2px_0_#dd724d,inset_-2px_-2px_0_#7d3117,3px_3px_0_#241d18] hover:bg-[#9e3f20] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition cursor-pointer"
+          >
+            <Camera className="h-6 w-6 shrink-0" />
+            <span>Chụp ảnh</span>
+          </button>
+        </div>
       </div>
     </BottomSheet>
   );

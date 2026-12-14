@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   DndContext,
   PointerSensor,
@@ -40,8 +41,10 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Close as X,
   Cloud,
   CloudSun,
+  Download,
   ListBox,
   Pencil,
   Receipt,
@@ -70,6 +73,7 @@ import {
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PixelSelect } from "@/components/ui/pixel-select";
+import { PixelDateInput } from "@/components/ui/pixel-date-input";
 import { Time24Input } from "@/components/ui/time-24-input";
 import { Button } from "@/components/ui/button";
 import { CategoryIcon } from "@/components/ui/app-icons";
@@ -77,6 +81,8 @@ import { VndInput } from "@/components/ui/vnd-input";
 import { MediaLightbox } from "@/components/trip/media-lightbox";
 import { ActivityMosaicOverlay } from "@/components/trip/media-mosaic-grid";
 import { MediaUploadSheet } from "@/components/trip/media-upload-sheet";
+import { UserDogAvatar } from "@/components/pixel/dog-avatars";
+import { getAttachmentMediaUrls } from "@/lib/media-url";
 import type { UploadJobInput } from "@/components/trip/upload-queue";
 import type { RouteStop } from "@/lib/route-optimizer";
 import {
@@ -160,7 +166,9 @@ const TIMELINE_NODE_THEME: Record<
 interface ItineraryCardProps {
   item: ItineraryItem;
   place?: SavedPlace;
+  thumbnailUrl?: string | null;
   actualSpentVnd: number;
+  expenseCount: number;
   attachmentCount: number;
   hasUploadingMedia?: boolean;
   hourlyWeather?: HourlyWeatherPoint | null;
@@ -171,6 +179,7 @@ interface ItineraryCardProps {
   onOpenDetail: () => void;
   onDeleteRequest: () => void;
   onAddExpense: () => void;
+  onOpenExpenses?: () => void;
   onOpenGallery?: () => void;
   onQuickUploadMedia?: () => void;
   onOpenMap: (itemId: string, placeId: string) => void;
@@ -179,7 +188,9 @@ interface ItineraryCardProps {
 function ItineraryTimelineCard({
   item,
   place,
+  thumbnailUrl,
   actualSpentVnd,
+  expenseCount,
   attachmentCount,
   hasUploadingMedia = false,
   hourlyWeather,
@@ -190,6 +201,7 @@ function ItineraryTimelineCard({
   onOpenDetail,
   onDeleteRequest,
   onAddExpense,
+  onOpenExpenses,
   onOpenGallery,
   onQuickUploadMedia,
   onOpenMap,
@@ -199,6 +211,12 @@ function ItineraryTimelineCard({
   isDragging?: boolean;
   dragHandle?: React.ReactNode;
 }) {
+  const [thumbLoaded, setThumbLoaded] = useState(false);
+
+  useEffect(() => {
+    setThumbLoaded(false);
+  }, [thumbnailUrl]);
+
   const meta = CATEGORY_META[item.type] ?? CATEGORY_META.other;
   const nodeTheme = TIMELINE_NODE_THEME[item.type] ?? TIMELINE_NODE_THEME.other;
   const hourlyDesc = hourlyWeather
@@ -218,7 +236,10 @@ function ItineraryTimelineCard({
   }
 
   return (
-    <div className={cn("flex items-stretch gap-2.5", !isLast && "pb-3")}>
+    <div
+      data-itinerary-item-id={item.id}
+      className={cn("flex items-stretch gap-2.5", !isLast && "pb-3")}
+    >
       {/* CỘT TIMELINE DỌC THẲNG HÀNG TUYỆT ĐỐI: Node Icon ngang tâm tiêu đề + Giờ + Nhiệt độ + Đường nối xuyên suốt */}
       <div className="flex w-[50px] shrink-0 flex-col items-center select-none">
         <div
@@ -257,7 +278,8 @@ function ItineraryTimelineCard({
       {/* THẺ HOẠT ĐỘNG SẠCH GỌN — Căn đỉnh khớp 100% với trục timeline */}
       <div
         className={cn(
-          "flex min-h-[82px] min-w-0 flex-1 flex-col border-2 border-[#241d18] transition",
+          "group/card relative flex min-w-0 flex-1 flex-col overflow-hidden border-2 border-[#241d18] transition",
+          thumbnailUrl ? "min-h-[212px] sm:min-h-[228px]" : "min-h-[82px]",
           isEditMode
             ? "border-dashed bg-[#fffcf4] shadow-[2px_2px_0_#6b442a]"
             : "bg-[#fffdf7] shadow-[2px_2px_0_#241d18] hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-[3px_3px_0_#241d18]",
@@ -265,9 +287,39 @@ function ItineraryTimelineCard({
           isDragging && "z-30 shadow-[5px_5px_0_#241d18] ring-2 ring-[#b94e2a] opacity-95"
         )}
       >
+        {/* Ảnh thumbnail tràn toàn bộ nền thẻ (skeleton + fade-in giống Gallery, không lớp phủ đen) */}
+        {thumbnailUrl && (
+          <>
+            {!thumbLoaded && (
+              <div
+                aria-hidden="true"
+                className="pixel-skeleton pointer-events-none absolute inset-0 border-0"
+              />
+            )}
+            <img
+              ref={(el) => {
+                if (el && el.complete && el.naturalWidth > 0 && !thumbLoaded) {
+                  setThumbLoaded(true);
+                }
+              }}
+              src={thumbnailUrl}
+              alt={`Thumbnail ${item.title}`}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onLoad={() => setThumbLoaded(true)}
+              onError={() => setThumbLoaded(true)}
+              className={cn(
+                "pointer-events-none absolute inset-0 h-full w-full object-cover transition-[opacity,transform] duration-300 group-hover/card:scale-[1.03]",
+                thumbLoaded ? "opacity-100" : "opacity-0"
+              )}
+            />
+          </>
+        )}
+
         {/* Dải thao tác chỉ xuất hiện khi bật CHẾ ĐỘ CHỈNH SỬA */}
         {isEditMode && (
-          <div className="flex items-center justify-between gap-2 border-b border-[#241d18]/15 bg-[#f6ecd9] px-2.5 py-1.5">
+          <div className="relative z-10 flex items-center justify-between gap-2 border-b border-[#241d18]/15 bg-[#f6ecd9] px-2.5 py-1.5">
             <div className="flex items-center gap-1 text-[11px] font-bold text-bamboo-700">
               {dragHandle ?? (
                 <span className="text-[10px] font-bold text-bamboo-600">
@@ -302,48 +354,118 @@ function ItineraryTimelineCard({
           </div>
         )}
 
-        {/* Thân thẻ thoáng sạch */}
+        {/* Vùng trống trên cùng khi có ảnh nền — bấm vào để mở ảnh hoạt động */}
+        {thumbnailUrl && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isEditMode) {
+                onOpenDetail();
+              } else {
+                onOpenGallery?.();
+              }
+            }}
+            aria-label={`Xem ảnh của ${item.title}`}
+            title="Bấm xem ảnh của hoạt động"
+            className="relative z-10 flex-1 min-h-[104px] sm:min-h-[116px] w-full cursor-pointer"
+          />
+        )}
+
+        {/* Thân thẻ — Nội dung bên trái, nút Hình ảnh & Chi phí xếp chồng bên phải */}
         <div
-          className="flex min-w-0 flex-1 flex-col justify-between gap-1.5 px-3 py-2.5 cursor-pointer"
+          className={cn(
+            "relative z-10 flex min-w-0 items-center justify-between gap-2.5 px-3 py-2.5 cursor-pointer",
+            !thumbnailUrl && "flex-1"
+          )}
           onClick={handleCardClick}
         >
-          <div className="space-y-1">
-            <h3 className="min-w-0 text-[15px] font-extrabold leading-snug text-bamboo-950 break-words">
-              {item.title}
-            </h3>
+          <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
+            <div className="space-y-1">
+              <h3
+                className={cn(
+                  "min-w-0 text-[15px] font-extrabold leading-snug break-words",
+                  thumbnailUrl
+                    ? "text-white [text-shadow:0_2px_6px_rgba(0,0,0,1),0_0_8px_rgba(0,0,0,0.95),1px_1px_0_#000,-1px_-1px_0_#000,1px_-1px_0_#000,-1px_1px_0_#000]"
+                    : "text-bamboo-950"
+                )}
+              >
+                {item.title}
+              </h3>
 
-            {place && (
-              <p className="flex items-center gap-1 text-xs font-semibold text-[#2f5d73] min-w-0">
-                <MapPin className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{place.name}</span>
-              </p>
-            )}
+              {place && (
+                <p
+                  className={cn(
+                    "flex items-center gap-1 text-xs font-bold min-w-0",
+                    thumbnailUrl
+                      ? "text-[#e0f6ff] [text-shadow:0_2px_6px_rgba(0,0,0,1),0_0_8px_rgba(0,0,0,0.95),1px_1px_0_#000,-1px_-1px_0_#000,1px_-1px_0_#000,-1px_1px_0_#000]"
+                      : "text-[#2f5d73]"
+                  )}
+                >
+                  <MapPin
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0",
+                      thumbnailUrl &&
+                        "drop-shadow-[0_1px_3px_rgba(0,0,0,1)]"
+                    )}
+                  />
+                  <span className="truncate">{place.name}</span>
+                </p>
+              )}
 
-            {item.note && (
-              <p className="text-xs text-bamboo-600 leading-relaxed line-clamp-2">
-                {item.note}
-              </p>
-            )}
-          </div>
+              {item.note && (
+                <p
+                  className={cn(
+                    "text-xs leading-relaxed line-clamp-2",
+                    thumbnailUrl
+                      ? "font-bold text-white [text-shadow:0_2px_6px_rgba(0,0,0,1),0_0_8px_rgba(0,0,0,0.95),1px_1px_0_#000,-1px_-1px_0_#000]"
+                      : "text-bamboo-600"
+                  )}
+                >
+                  {item.note}
+                </p>
+              )}
+            </div>
 
-          {/* Hàng đáy: Thông số tiền/di chuyển bên trái + Nút Chi phí to rõ dễ bấm bên phải */}
-          {(actualSpentVnd > 0 ||
-            item.estimated_cost_vnd > 0 ||
-            item.transport ||
-            item.pre_book ||
-            attachmentCount > 0 ||
-            (!isEditMode && canEdit)) && (
-            <div className="flex items-end justify-between gap-2 pt-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-bold text-bamboo-600 tabular-nums pb-0.5">
+            {(actualSpentVnd > 0 ||
+              item.estimated_cost_vnd > 0 ||
+              item.transport ||
+              item.pre_book ||
+              attachmentCount > 0) && (
+              <div
+                className={cn(
+                  "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-extrabold tabular-nums pt-0.5",
+                  thumbnailUrl
+                    ? "text-white [text-shadow:0_2px_6px_rgba(0,0,0,1),0_0_8px_rgba(0,0,0,0.95),1px_1px_0_#000,-1px_-1px_0_#000,1px_-1px_0_#000,-1px_1px_0_#000]"
+                    : "font-bold text-bamboo-600"
+                )}
+              >
                 {actualSpentVnd > 0 ? (
-                  <span className="inline-flex items-center gap-0.5 font-extrabold text-[#2e5b45]">
-                    <Wallet className="h-3.5 w-3.5 shrink-0" />
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-0.5 font-extrabold",
+                      thumbnailUrl ? "text-[#b6f7d2]" : "text-[#2e5b45]"
+                    )}
+                  >
+                    <Wallet
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0",
+                        thumbnailUrl &&
+                          "drop-shadow-[0_1px_3px_rgba(0,0,0,1)]"
+                      )}
+                    />
                     {formatVnd(actualSpentVnd)}
                   </span>
                 ) : item.estimated_cost_vnd > 0 ? (
                   <span>~{formatVnd(item.estimated_cost_vnd)}</span>
                 ) : (
-                  <span className="text-bamboo-500">{meta.label}</span>
+                  <span
+                    className={
+                      thumbnailUrl ? "text-white" : "text-bamboo-500"
+                    }
+                  >
+                    {meta.label}
+                  </span>
                 )}
 
                 {item.transport && (
@@ -356,7 +478,13 @@ function ItineraryTimelineCard({
                 {item.pre_book && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="text-[#b94e2a]">Đặt trước</span>
+                    <span
+                      className={
+                        thumbnailUrl ? "text-[#f2c068]" : "text-[#b94e2a]"
+                      }
+                    >
+                      Đặt trước
+                    </span>
                   </>
                 )}
 
@@ -364,49 +492,72 @@ function ItineraryTimelineCard({
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="inline-flex items-center gap-0.5">
-                      <Paperclip className="h-3 w-3 shrink-0" />
+                      <Paperclip
+                        className={cn(
+                          "h-3 w-3 shrink-0",
+                          thumbnailUrl &&
+                            "drop-shadow-[0_1px_3px_rgba(0,0,0,1)]"
+                        )}
+                      />
                       {attachmentCount}
                     </span>
                   </>
                 )}
               </div>
+            )}
+          </div>
 
-              {!isEditMode && (canEdit || attachmentCount > 0) && (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {attachmentCount > 0 ? (
+          {!isEditMode &&
+            (canEdit || attachmentCount > 0 || expenseCount > 0) && (
+              <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+                {attachmentCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenGallery?.();
+                    }}
+                    title={`Xem ${attachmentCount} ảnh/video của hoạt động này`}
+                    className="inline-flex h-8 min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-none border-2 border-[#2f5d73] bg-[#e5f0f4] px-2 text-xs font-extrabold text-[#1e4354] shadow-[2px_2px_0_#162920] hover:bg-[#d4e7ee] active:translate-y-[1px] transition cursor-pointer tabular-nums"
+                  >
+                    <Camera className="h-4 w-4 shrink-0" />
+                    <span>{attachmentCount}</span>
+                    {hasUploadingMedia && (
+                      <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#b94e2a]" />
+                    )}
+                  </button>
+                ) : (
+                  canEdit && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onOpenGallery?.();
+                        onQuickUploadMedia?.();
                       }}
-                      title={`Xem ${attachmentCount} ảnh/video của hoạt động này`}
-                      className="inline-flex h-9 shrink-0 items-center gap-1 rounded-none border-2 border-[#2f5d73] bg-[#e5f0f4] px-2.5 text-xs font-extrabold text-[#1e4354] shadow-[2px_2px_0_#162920] hover:bg-[#d4e7ee] active:translate-y-[1px] transition cursor-pointer tabular-nums"
+                      title="Thêm nhanh ảnh / video cho hoạt động này"
+                      aria-label="Thêm ảnh hoặc video cho hoạt động này"
+                      className="inline-flex h-8 min-w-[44px] shrink-0 items-center justify-center rounded-none border-2 border-[#2f5d73] bg-[#e5f0f4] px-2 text-[#1e4354] shadow-[2px_2px_0_#162920] hover:bg-[#d4e7ee] active:translate-y-[1px] transition cursor-pointer"
                     >
                       <Camera className="h-4 w-4 shrink-0" />
-                      <span>{attachmentCount}</span>
-                      {hasUploadingMedia && (
-                        <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#b94e2a]" />
-                      )}
                     </button>
-                  ) : (
-                    canEdit && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onQuickUploadMedia?.();
-                        }}
-                        title="Thêm nhanh ảnh / video cho hoạt động này"
-                        aria-label="Thêm ảnh hoặc video cho hoạt động này"
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-none border-2 border-[#2f5d73] bg-[#e5f0f4] text-[#1e4354] shadow-[2px_2px_0_#162920] hover:bg-[#d4e7ee] active:translate-y-[1px] transition cursor-pointer"
-                      >
-                        <Camera className="h-4 w-4 shrink-0" />
-                      </button>
-                    )
-                  )}
+                  )
+                )}
 
-                  {canEdit && (
+                {expenseCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenExpenses?.();
+                    }}
+                    title={`Xem ${expenseCount} khoản chi phí của hoạt động này`}
+                    className="inline-flex h-8 min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-none border-2 border-[#2e5b45] bg-[#e7f1ea] px-2 text-xs font-extrabold text-[#1f4232] shadow-[2px_2px_0_#162920] hover:bg-[#d6e8dc] active:translate-y-[1px] transition cursor-pointer tabular-nums"
+                  >
+                    <Receipt className="h-4 w-4 shrink-0" />
+                    <span>{expenseCount}</span>
+                  </button>
+                ) : (
+                  canEdit && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -414,16 +565,15 @@ function ItineraryTimelineCard({
                         onAddExpense();
                       }}
                       title="Ghi chi phí & Bill cho hoạt động này"
-                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-none border-2 border-[#2e5b45] bg-[#e7f1ea] px-3 text-xs font-extrabold text-[#1f4232] shadow-[2px_2px_0_#162920] hover:bg-[#d6e8dc] active:translate-y-[1px] transition cursor-pointer"
+                      aria-label="Ghi chi phí cho hoạt động này"
+                      className="inline-flex h-8 min-w-[44px] shrink-0 items-center justify-center rounded-none border-2 border-[#2e5b45] bg-[#e7f1ea] px-2 text-[#1f4232] shadow-[2px_2px_0_#162920] hover:bg-[#d6e8dc] active:translate-y-[1px] transition cursor-pointer"
                     >
                       <Receipt className="h-4 w-4 shrink-0" />
-                      <span>Chi phí</span>
                     </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+                  )
+                )}
+              </div>
+            )}
         </div>
       </div>
     </div>
@@ -658,19 +808,170 @@ export function ItineraryTab({
 
   const activeDayId = selectedDayId || orderedDays[0]?.id || "";
 
+  const lastScrolledFocusIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!focusedItemId || lastScrolledFocusIdRef.current === focusedItemId) {
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      const escapedId =
+        typeof window.CSS?.escape === "function"
+          ? window.CSS.escape(focusedItemId)
+          : focusedItemId;
+      const targetEl = document.querySelector<HTMLElement>(
+        `[data-itinerary-item-id="${escapedId}"]`
+      );
+      if (targetEl) {
+        lastScrolledFocusIdRef.current = focusedItemId;
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [focusedItemId, activeDayId, viewMode]);
+
   const placeById = useMemo(
     () => new Map(places.map((p) => [p.id, p])),
     [places]
   );
 
-  const spentByItemId = useMemo(() => {
-    const map = new Map<string, number>();
+  const expensesByItemId = useMemo(() => {
+    const map = new Map<string, Expense[]>();
     for (const e of expenses) {
       if (!e.itinerary_item_id) continue;
-      map.set(e.itinerary_item_id, (map.get(e.itinerary_item_id) ?? 0) + e.amount_vnd);
+      const list = map.get(e.itinerary_item_id) ?? [];
+      list.push(e);
+      map.set(e.itinerary_item_id, list);
     }
     return map;
   }, [expenses]);
+
+  const spentByItemId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [itemId, list] of expensesByItemId.entries()) {
+      map.set(
+        itemId,
+        list.reduce((sum, e) => sum + e.amount_vnd, 0)
+      );
+    }
+    return map;
+  }, [expensesByItemId]);
+
+  const memberById = useMemo(
+    () => new Map(members.map((m) => [m.user_id, m])),
+    [members]
+  );
+
+  const receiptsByExpenseId = useMemo(() => {
+    const map = new Map<string, Attachment[]>();
+    for (const a of attachments) {
+      if (!a.expense_id) continue;
+      const list = map.get(a.expense_id) ?? [];
+      list.push(a);
+      map.set(a.expense_id, list);
+    }
+    return map;
+  }, [attachments]);
+
+  const [expensePopupItemId, setExpensePopupItemId] = useState<string | null>(
+    null
+  );
+  const [expensePopupPage, setExpensePopupPage] = useState(0);
+  const [selectedPopupExpenseId, setSelectedPopupExpenseId] = useState<
+    string | null
+  >(null);
+  const [receiptPreview, setReceiptPreview] = useState<{
+    id: string;
+    url: string;
+    downloadUrl: string | null;
+    title: string;
+  } | null>(null);
+  const [deletingReceiptId, setDeletingReceiptId] = useState<string | null>(
+    null
+  );
+
+  async function handleDeleteReceiptInPopup(attachmentId: string) {
+    setDeletingReceiptId(attachmentId);
+    try {
+      const res = await fetch(
+        `/api/trips/${tripId}/attachments?attachmentId=${encodeURIComponent(attachmentId)}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) {
+        toast.error("Không thể xóa ảnh hóa đơn");
+        return;
+      }
+      toast.success("Đã xóa ảnh hóa đơn");
+      setReceiptPreview((prev) => (prev?.id === attachmentId ? null : prev));
+      await onRefresh();
+    } finally {
+      setDeletingReceiptId(null);
+    }
+  }
+
+  const expensePopupItem = useMemo(
+    () =>
+      expensePopupItemId
+        ? items.find((i) => i.id === expensePopupItemId) ?? null
+        : null,
+    [items, expensePopupItemId]
+  );
+
+  const expensePopupList = useMemo(
+    () =>
+      expensePopupItemId ? expensesByItemId.get(expensePopupItemId) ?? [] : [],
+    [expensesByItemId, expensePopupItemId]
+  );
+
+  const activePopupExpense = useMemo(() => {
+    if (expensePopupList.length === 0) return null;
+    if (selectedPopupExpenseId) {
+      return (
+        expensePopupList.find((e) => e.id === selectedPopupExpenseId) ?? null
+      );
+    }
+    if (expensePopupList.length === 1) {
+      return expensePopupList[0];
+    }
+    return null;
+  }, [expensePopupList, selectedPopupExpenseId]);
+
+  const activePopupExpenseIdx = activePopupExpense
+    ? expensePopupList.findIndex((e) => e.id === activePopupExpense.id)
+    : -1;
+
+  const EXPENSES_PER_PAGE = 2;
+  const expensePopupTotalPages = Math.max(
+    1,
+    Math.ceil(expensePopupList.length / EXPENSES_PER_PAGE)
+  );
+  const safeExpensePopupPage = Math.min(
+    expensePopupPage,
+    expensePopupTotalPages - 1
+  );
+  const visiblePopupExpenses = expensePopupList.slice(
+    safeExpensePopupPage * EXPENSES_PER_PAGE,
+    safeExpensePopupPage * EXPENSES_PER_PAGE + EXPENSES_PER_PAGE
+  );
+
+  function openItemExpenses(itemId: string) {
+    const list = expensesByItemId.get(itemId) ?? [];
+    setExpensePopupPage(0);
+    setSelectedPopupExpenseId(list.length === 1 ? list[0].id : null);
+    setExpensePopupItemId(itemId);
+  }
+
+  const attachmentById = useMemo(
+    () => new Map(attachments.map((a) => [a.id, a])),
+    [attachments]
+  );
+
+  function getItemThumbnailUrl(item: ItineraryItem): string | null {
+    if (!item.thumbnail_attachment_id) return null;
+    const att = attachmentById.get(item.thumbnail_attachment_id);
+    if (!att) return null;
+    return getAttachmentMediaUrls(att).thumbUrl;
+  }
 
   const galleryAttachmentsByItemId = useMemo(() => {
     const map = new Map<string, Attachment[]>();
@@ -716,10 +1017,19 @@ export function ItineraryTab({
     [placeById, mosaicItem]
   );
 
-  const mosaicAttachments = useMemo(
-    () => (mosaicItemId ? galleryAttachmentsByItemId.get(mosaicItemId) ?? [] : []),
-    [galleryAttachmentsByItemId, mosaicItemId]
-  );
+  const mosaicAttachments = useMemo(() => {
+    const list = mosaicItemId
+      ? galleryAttachmentsByItemId.get(mosaicItemId) ?? []
+      : [];
+    return [...list].sort((a, b) => {
+      const ta = new Date(a.created_at).getTime();
+      const tb = new Date(b.created_at).getTime();
+      if (Number.isNaN(ta) || Number.isNaN(tb)) {
+        return b.created_at.localeCompare(a.created_at);
+      }
+      return tb - ta;
+    });
+  }, [galleryAttachmentsByItemId, mosaicItemId]);
 
   const itemsByDayId = useMemo(() => {
     const map = new Map<string, ItineraryItem[]>();
@@ -1476,7 +1786,9 @@ export function ItineraryTab({
                                 ? placeById.get(item.place_id)
                                 : undefined
                             }
+                            thumbnailUrl={getItemThumbnailUrl(item)}
                             actualSpentVnd={spentByItemId.get(item.id) ?? 0}
+                            expenseCount={(expensesByItemId.get(item.id) ?? []).length}
                             attachmentCount={attachCountByItemId.get(item.id) ?? 0}
                         hasUploadingMedia={(galleryAttachmentsByItemId.get(item.id) ?? []).some(
                           (a) => Boolean(a.upload_status && a.upload_status !== "error")
@@ -1499,6 +1811,7 @@ export function ItineraryTab({
                               })
                             }
                             onAddExpense={() => onAddExpenseForItem(item)}
+                            onOpenExpenses={() => openItemExpenses(item.id)}
                             onOpenGallery={() => openItemMosaic(item.id)}
                             onQuickUploadMedia={() => {
                               if (onEnqueueUpload) {
@@ -1558,7 +1871,9 @@ export function ItineraryTab({
                         key={item.id}
                         item={item}
                         place={item.place_id ? placeById.get(item.place_id) : undefined}
+                        thumbnailUrl={getItemThumbnailUrl(item)}
                         actualSpentVnd={spentByItemId.get(item.id) ?? 0}
+                        expenseCount={(expensesByItemId.get(item.id) ?? []).length}
                         attachmentCount={attachCountByItemId.get(item.id) ?? 0}
                         hasUploadingMedia={(galleryAttachmentsByItemId.get(item.id) ?? []).some(
                           (a) => Boolean(a.upload_status && a.upload_status !== "error")
@@ -1581,6 +1896,7 @@ export function ItineraryTab({
                           })
                         }
                         onAddExpense={() => onAddExpenseForItem(item)}
+                        onOpenExpenses={() => openItemExpenses(item.id)}
                         onOpenGallery={() => openItemMosaic(item.id)}
                         onQuickUploadMedia={() => {
                           if (onEnqueueUpload) {
@@ -1914,12 +2230,13 @@ export function ItineraryTab({
             <label className="text-xs font-semibold text-bamboo-600">
               Ngày dương lịch (tùy chọn)
             </label>
-            <input
-              type="date"
-              value={newDayDate}
-              onChange={(e) => setNewDayDate(e.target.value)}
-              className="mt-1 w-full rounded-2xl border border-bamboo-200 bg-white px-4 py-3 text-sm"
-            />
+            <div className="mt-1">
+              <PixelDateInput
+                ariaLabel="Ngày dương lịch"
+                value={newDayDate}
+                onChange={setNewDayDate}
+              />
+            </div>
           </div>
           <div>
             <label className="text-xs font-semibold text-bamboo-600 block mb-1.5">
@@ -2044,12 +2361,13 @@ export function ItineraryTab({
               <label className="text-xs font-semibold text-bamboo-600">
                 Ngày dương lịch (tùy chọn)
               </label>
-              <input
-                type="date"
-                value={editDayDate}
-                onChange={(e) => setEditDayDate(e.target.value)}
-                className="mt-1 w-full rounded-2xl border border-bamboo-200 bg-white px-4 py-3 text-sm"
-              />
+              <div className="mt-1">
+                <PixelDateInput
+                  ariaLabel="Ngày dương lịch"
+                  value={editDayDate}
+                  onChange={setEditDayDate}
+                />
+              </div>
             </div>
 
             {orderedDays.length > 1 && editingDayIndex >= 0 && (
@@ -2134,6 +2452,539 @@ export function ItineraryTab({
         confirmLabel={confirmState?.confirmLabel}
         onConfirm={() => confirmState?.onConfirm()}
       />
+
+      {/* Popup danh sách & chi tiết các khoản chi phí đã ghi của hoạt động */}
+      <BottomSheet
+        open={Boolean(expensePopupItem)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setExpensePopupItemId(null);
+            setSelectedPopupExpenseId(null);
+            setExpensePopupPage(0);
+          }
+        }}
+        title={
+          activePopupExpense
+            ? activePopupExpense.title
+            : expensePopupItem
+              ? `Chi phí · ${expensePopupItem.title}`
+              : "Chi phí hoạt động"
+        }
+        description={
+          activePopupExpense && expensePopupItem
+            ? `${expensePopupItem.title} · ${formatVnd(activePopupExpense.amount_vnd)}`
+            : expensePopupList.length > 0
+              ? `${expensePopupList.length} khoản đã ghi · Tổng ${formatVnd(
+                  expensePopupList.reduce((sum, e) => sum + e.amount_vnd, 0)
+                )}`
+              : undefined
+        }
+      >
+        {activePopupExpense ? (
+          (() => {
+            const exp = activePopupExpense;
+            const catMeta = CATEGORY_META[exp.category] ?? CATEGORY_META.other;
+            const payerMember = memberById.get(exp.paid_by);
+            const payerName =
+              payerMember?.profile?.display_name ?? "Thành viên";
+            const expReceipts = receiptsByExpenseId.get(exp.id) ?? [];
+            const spentDate = exp.spent_at ? new Date(exp.spent_at) : null;
+            const spentTimeText =
+              spentDate && !Number.isNaN(spentDate.getTime())
+                ? `${String(spentDate.getHours()).padStart(2, "0")}:${String(
+                    spentDate.getMinutes()
+                  ).padStart(2, "0")} · ${String(
+                    spentDate.getDate()
+                  ).padStart(2, "0")}/${String(
+                    spentDate.getMonth() + 1
+                  ).padStart(2, "0")}/${spentDate.getFullYear()}`
+                : "";
+
+            return (
+              <div className="space-y-3.5">
+                {/* Thanh điều hướng quay lại danh sách / chuyển qua lại giữa các khoản chi */}
+                {expensePopupList.length > 1 && (
+                  <div className="flex items-center justify-between gap-2 border-2 border-[#241d18] bg-[#efe7d6] px-2 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPopupExpenseId(null)}
+                      className="inline-flex h-8 items-center gap-1 border-2 border-[#241d18] bg-[#fffdf7] px-2.5 text-xs font-extrabold text-bamboo-950 shadow-[2px_2px_0_#241d18] hover:bg-[#e7decb] cursor-pointer"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      <span>Danh sách</span>
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={activePopupExpenseIdx <= 0}
+                        onClick={() => {
+                          if (activePopupExpenseIdx > 0) {
+                            setSelectedPopupExpenseId(
+                              expensePopupList[activePopupExpenseIdx - 1].id
+                            );
+                          }
+                        }}
+                        aria-label="Khoản chi trước"
+                        className="flex h-8 w-8 items-center justify-center border-2 border-[#241d18] bg-[#fffdf7] text-bamboo-950 hover:bg-[#e7decb] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <span className="font-pixel text-base leading-none text-bamboo-950 tabular-nums px-1">
+                        {activePopupExpenseIdx + 1}/{expensePopupList.length}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={
+                          activePopupExpenseIdx < 0 ||
+                          activePopupExpenseIdx >= expensePopupList.length - 1
+                        }
+                        onClick={() => {
+                          if (
+                            activePopupExpenseIdx >= 0 &&
+                            activePopupExpenseIdx < expensePopupList.length - 1
+                          ) {
+                            setSelectedPopupExpenseId(
+                              expensePopupList[activePopupExpenseIdx + 1].id
+                            );
+                          }
+                        }}
+                        aria-label="Khoản chi tiếp theo"
+                        className="flex h-8 w-8 items-center justify-center border-2 border-[#241d18] bg-[#fffdf7] text-bamboo-950 hover:bg-[#e7decb] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Tóm tắt khoản chi */}
+                <div className="pixel-panel-sm p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-[#241d18] bg-[#efe7d6] text-[#6b442a]">
+                        <CategoryIcon
+                          category={exp.category}
+                          className="h-4 w-4"
+                        />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-bamboo-950">
+                          {catMeta.label}
+                        </p>
+                        {spentTimeText && (
+                          <p className="text-[11px] font-semibold text-bamboo-600 tabular-nums">
+                            {spentTimeText}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-pixel text-3xl leading-none text-[#2e5b45] tabular-nums">
+                      {formatVnd(exp.amount_vnd)}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-[#cfc2a8] pt-2 text-xs font-bold">
+                    <span
+                      className={cn(
+                        "border border-[#241d18]/40 px-2 py-0.5",
+                        exp.payment_source === "fund"
+                          ? "bg-[#e7f1ea] text-[#2e5b45]"
+                          : "bg-[#f5ebe0] text-[#6b442a]"
+                      )}
+                    >
+                      {exp.payment_source === "fund"
+                        ? "Quỹ chung"
+                        : "Tiền cá nhân"}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 border border-[#241d18]/25 bg-[#efe7d6] px-2 py-0.5 text-bamboo-900">
+                      <UserDogAvatar
+                        avatarUrl={payerMember?.profile?.avatar_url}
+                        displayName={payerName}
+                        size="xs"
+                      />
+                      <span>Trả bởi: {payerName}</span>
+                    </span>
+                  </div>
+
+                  {exp.note && (
+                    <p className="border-2 border-[#241d18]/20 bg-[#efe7d6] p-2 text-xs font-semibold text-bamboo-800">
+                      {exp.note}
+                    </p>
+                  )}
+                </div>
+
+                {/* Phần chia cho từng thành viên */}
+                {(exp.splits ?? []).length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-extrabold text-bamboo-700">
+                      Phần chia thành viên ({(exp.splits ?? []).length})
+                    </p>
+                    <div className="space-y-1.5">
+                      {(exp.splits ?? []).map((s) => {
+                        const m = memberById.get(s.user_id);
+                        const name =
+                          m?.profile?.display_name ?? "Thành viên";
+                        return (
+                          <div
+                            key={s.user_id}
+                            className="pixel-slot flex items-center justify-between gap-2 px-3 py-2"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <UserDogAvatar
+                                avatarUrl={m?.profile?.avatar_url}
+                                displayName={name}
+                                size="sm"
+                                className="h-6 w-6"
+                              />
+                              <span className="truncate text-xs font-extrabold text-bamboo-950">
+                                {name}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2 tabular-nums">
+                              <span className="text-xs font-extrabold text-bamboo-900">
+                                {formatVnd(s.share_vnd)}
+                              </span>
+                              <span
+                                className={cn(
+                                  "border px-1.5 py-0.5 text-[10px] font-extrabold",
+                                  exp.payment_source === "fund"
+                                    ? "border-[#2e5b45] bg-[#e7f1ea] text-[#233d32]"
+                                    : s.is_settled
+                                      ? "border-[#2e5b45] bg-[#e7f1ea] text-[#2e5b45]"
+                                      : "border-[#b94e2a] bg-[#fdf5e6] text-[#8a3b1a]"
+                                )}
+                              >
+                                {exp.payment_source === "fund"
+                                  ? "Từ Quỹ"
+                                  : s.is_settled
+                                    ? "Đã trả"
+                                    : "Chưa trả"}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Hình ảnh hóa đơn / chuyển khoản */}
+                <div className="space-y-1.5">
+                  <p className="text-xs font-extrabold text-bamboo-700">
+                    Ảnh hóa đơn / chuyển khoản ({expReceipts.length})
+                  </p>
+                  {expReceipts.length === 0 ? (
+                    <p className="border-2 border-dashed border-[#cfc2a8] bg-[#f8f3e8] px-3 py-3 text-center text-xs font-semibold text-bamboo-600">
+                      Chưa đính kèm ảnh hóa đơn / chuyển khoản cho khoản chi này.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {expReceipts.map((att) => {
+                        const media = getAttachmentMediaUrls(att);
+                        const previewSrc = media.previewUrl || media.thumbUrl;
+                        if (!media.thumbUrl && !previewSrc) return null;
+                        return (
+                          <div
+                            key={att.id}
+                            className="group relative aspect-square overflow-hidden border-2 border-[#241d18] bg-[#161918] shadow-[2px_2px_0_#241d18] hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-[3px_3px_0_#241d18] transition"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setReceiptPreview({
+                                  id: att.id,
+                                  url: previewSrc ?? media.thumbUrl ?? "",
+                                  downloadUrl: media.downloadUrl,
+                                  title:
+                                    att.caption ||
+                                    `Hóa đơn · ${exp.title}`,
+                                })
+                              }
+                              className="h-full w-full cursor-pointer"
+                            >
+                              <img
+                                src={media.thumbUrl ?? previewSrc ?? ""}
+                                alt={att.caption || "Ảnh hóa đơn / chuyển khoản"}
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                              />
+                              <span className="absolute inset-x-0 bottom-0 bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-white truncate">
+                                {att.caption || "Bấm xem rõ"}
+                              </span>
+                            </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                disabled={deletingReceiptId === att.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmState({
+                                    title: "Xác nhận xóa ảnh hóa đơn?",
+                                    description:
+                                      "Xóa vĩnh viễn ảnh hóa đơn này khỏi khoản chi?",
+                                    confirmLabel: "Xóa ảnh",
+                                    onConfirm: () =>
+                                      handleDeleteReceiptInPopup(att.id),
+                                  });
+                                }}
+                                aria-label="Xóa ảnh hóa đơn"
+                                title="Xóa ảnh hóa đơn"
+                                className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center border-2 border-[#241d18] bg-[#b44c43] text-white shadow-[1px_1px_0_#241d18] hover:bg-[#993d35] cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {canEdit && expensePopupItem && (
+                  <Button
+                    type="button"
+                    variant="campfire"
+                    className="w-full"
+                    onClick={() => {
+                      const target = expensePopupItem;
+                      setExpensePopupItemId(null);
+                      setSelectedPopupExpenseId(null);
+                      setExpensePopupPage(0);
+                      onAddExpenseForItem(target);
+                    }}
+                  >
+                    <Plus className="h-4 w-4" />
+                    Thêm khoản chi phí mới
+                  </Button>
+                )}
+              </div>
+            );
+          })()
+        ) : (
+          <div className="space-y-3">
+            {visiblePopupExpenses.map((exp) => {
+              const catMeta =
+                CATEGORY_META[exp.category] ?? CATEGORY_META.other;
+              const payerName =
+                memberById.get(exp.paid_by)?.profile?.display_name ??
+                "Thành viên";
+              const receiptCount = (receiptsByExpenseId.get(exp.id) ?? []).length;
+              const spentDate = exp.spent_at ? new Date(exp.spent_at) : null;
+              const spentTimeText =
+                spentDate && !Number.isNaN(spentDate.getTime())
+                  ? `${String(spentDate.getHours()).padStart(2, "0")}:${String(
+                      spentDate.getMinutes()
+                    ).padStart(2, "0")} · ${String(
+                      spentDate.getDate()
+                    ).padStart(2, "0")}/${String(
+                      spentDate.getMonth() + 1
+                    ).padStart(2, "0")}`
+                  : "";
+
+              return (
+                <button
+                  key={exp.id}
+                  type="button"
+                  onClick={() => setSelectedPopupExpenseId(exp.id)}
+                  className="pixel-panel-sm block w-full p-3 text-left space-y-2 transition hover:-translate-x-[1px] hover:-translate-y-[1px] hover:bg-[#fffaf0] cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center border-2 border-[#241d18] bg-[#efe7d6] text-[#6b442a]">
+                        <CategoryIcon
+                          category={exp.category}
+                          className="h-4 w-4"
+                        />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-extrabold text-bamboo-950">
+                          {exp.title}
+                        </p>
+                        <p className="text-[11px] font-semibold text-bamboo-600">
+                          {catMeta.label}
+                          {spentTimeText ? ` · ${spentTimeText}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="font-pixel text-2xl leading-none text-[#2e5b45] tabular-nums">
+                        {formatVnd(exp.amount_vnd)}
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-bamboo-500" />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                    <span
+                      className={cn(
+                        "border border-[#241d18]/40 px-1.5 py-0.5",
+                        exp.payment_source === "fund"
+                          ? "bg-[#e7f1ea] text-[#2e5b45]"
+                          : "bg-[#f5ebe0] text-[#6b442a]"
+                      )}
+                    >
+                      {exp.payment_source === "fund"
+                        ? "Quỹ chung"
+                        : "Tiền cá nhân"}
+                    </span>
+                    <span className="border border-[#241d18]/25 bg-[#efe7d6] px-1.5 py-0.5 text-bamboo-800">
+                      Trả bởi: {payerName}
+                    </span>
+                    {receiptCount > 0 && (
+                      <span className="inline-flex items-center gap-1 border border-[#2f5d73]/50 bg-[#e5f0f4] px-1.5 py-0.5 text-[#1e4354]">
+                        <Receipt className="h-3 w-3 shrink-0" />
+                        {receiptCount} bill
+                      </span>
+                    )}
+                  </div>
+
+                  {exp.note && (
+                    <p className="border-t border-dashed border-[#cfc2a8] pt-1.5 text-xs font-medium text-bamboo-700 line-clamp-1">
+                      {exp.note}
+                    </p>
+                  )}
+                </button>
+              );
+            })}
+
+            {/* Thanh điều hướng trang khi có nhiều hơn 2 khoản chi */}
+            {expensePopupList.length > EXPENSES_PER_PAGE && (
+              <div className="flex items-center justify-between gap-2 border-2 border-[#241d18] bg-[#efe7d6] px-2.5 py-1.5">
+                <button
+                  type="button"
+                  disabled={safeExpensePopupPage <= 0}
+                  onClick={() =>
+                    setExpensePopupPage((p) => Math.max(0, p - 1))
+                  }
+                  className="inline-flex h-8 items-center gap-1 border-2 border-[#241d18] bg-[#fffdf7] px-2.5 text-xs font-extrabold text-bamboo-950 shadow-[2px_2px_0_#241d18] hover:bg-[#e7decb] disabled:opacity-40 disabled:shadow-none cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  <span>Trước</span>
+                </button>
+
+                <span className="font-pixel text-lg leading-none text-bamboo-950 tabular-nums">
+                  {safeExpensePopupPage + 1} / {expensePopupTotalPages}
+                </span>
+
+                <button
+                  type="button"
+                  disabled={safeExpensePopupPage >= expensePopupTotalPages - 1}
+                  onClick={() =>
+                    setExpensePopupPage((p) =>
+                      Math.min(expensePopupTotalPages - 1, p + 1)
+                    )
+                  }
+                  className="inline-flex h-8 items-center gap-1 border-2 border-[#241d18] bg-[#fffdf7] px-2.5 text-xs font-extrabold text-bamboo-950 shadow-[2px_2px_0_#241d18] hover:bg-[#e7decb] disabled:opacity-40 disabled:shadow-none cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <span>Tiếp</span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {canEdit && expensePopupItem && (
+              <Button
+                type="button"
+                variant="campfire"
+                className="w-full"
+                onClick={() => {
+                  const target = expensePopupItem;
+                  setExpensePopupItemId(null);
+                  setSelectedPopupExpenseId(null);
+                  setExpensePopupPage(0);
+                  onAddExpenseForItem(target);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                Thêm khoản chi phí
+              </Button>
+            )}
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* Xem phóng to ảnh hóa đơn / chuyển khoản trực tiếp từ popup chi phí (Portal z-[95] luôn nằm trên BottomSheet) */}
+      {receiptPreview &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            data-top-layer-modal="true"
+            role="dialog"
+            aria-modal="true"
+            aria-label={receiptPreview.title}
+            onClick={() => setReceiptPreview(null)}
+            className="pointer-events-auto fixed inset-0 z-[1100] flex flex-col bg-black/90 p-3 pb-safe"
+          >
+            <div
+              style={{
+                paddingTop: "calc(env(safe-area-inset-top, 0px) + 0.5rem)",
+              }}
+              className="flex items-center justify-between gap-2 pb-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <p className="truncate text-xs font-extrabold text-white">
+                {receiptPreview.title}
+              </p>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {canEdit && (
+                  <button
+                    type="button"
+                    disabled={deletingReceiptId === receiptPreview.id}
+                    onClick={() => {
+                      const targetId = receiptPreview.id;
+                      setReceiptPreview(null);
+                      setConfirmState({
+                        title: "Xác nhận xóa ảnh hóa đơn?",
+                        description:
+                          "Xóa vĩnh viễn ảnh hóa đơn này khỏi khoản chi?",
+                        confirmLabel: "Xóa ảnh",
+                        onConfirm: () => handleDeleteReceiptInPopup(targetId),
+                      });
+                    }}
+                    title="Xóa ảnh hóa đơn"
+                    aria-label="Xóa ảnh hóa đơn"
+                    className="inline-flex h-9 items-center gap-1 border-2 border-white/40 bg-[#b44c43] px-2.5 text-xs font-extrabold text-white hover:bg-[#993d35] cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash className="h-4 w-4" />
+                    <span>Xóa ảnh</span>
+                  </button>
+                )}
+                {receiptPreview.downloadUrl && (
+                  <a
+                    href={receiptPreview.downloadUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Tải ảnh hóa đơn"
+                    aria-label="Tải ảnh hóa đơn"
+                    className="flex h-9 w-9 items-center justify-center border-2 border-white/40 bg-black/50 text-white hover:bg-black/80"
+                  >
+                    <Download className="h-4 w-4" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setReceiptPreview(null)}
+                  aria-label="Đóng ảnh hóa đơn"
+                  className="flex h-9 w-9 items-center justify-center border-2 border-white/40 bg-black/50 text-white hover:bg-black/80 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+              <img
+                src={receiptPreview.url}
+                alt={receiptPreview.title}
+                referrerPolicy="no-referrer"
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-full max-w-full border-2 border-[#241d18] bg-[#161918] object-contain"
+              />
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Lớp danh sách ảnh/video dạng Mosaic của hoạt động vừa bấm */}
       <ActivityMosaicOverlay

@@ -6,7 +6,18 @@ import {
   getVietnamIsoDate,
   normalizeCollapsedSections,
 } from "@/lib/trip-status";
-import type { Trip, TripRole } from "@/types/database";
+import type { ActivityType, Trip, TripDay, TripRole } from "@/types/database";
+
+interface HomeScheduleItem {
+  id: string;
+  trip_id: string;
+  day_id: string;
+  title: string;
+  type: ActivityType;
+  start_time: string | null;
+  sort_order: number;
+  place_name: string | null;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +39,8 @@ export default async function HomePage() {
       username: string;
       avatar_url: string | null;
     }>;
+    schedule_days: TripDay[];
+    schedule_items: HomeScheduleItem[];
   }> = [];
 
   const pinnedRows = await db.queryAll<{ trip_id: string; pinned_at: string }>(
@@ -79,6 +92,48 @@ export default async function HomePage() {
     membersByTripId.set(row.trip_id, list);
   }
 
+  const dayRows = await db.queryAll<TripDay>(
+    `SELECT id, trip_id, day_index, label, date
+     FROM trip_days
+     WHERE date IS NOT NULL
+     ORDER BY day_index ASC`
+  );
+  const daysByTripId = new Map<string, TripDay[]>();
+  for (const d of dayRows) {
+    const list = daysByTripId.get(d.trip_id) ?? [];
+    list.push({
+      id: d.id,
+      trip_id: d.trip_id,
+      day_index: Number(d.day_index ?? 0),
+      label: d.label,
+      date: d.date,
+    });
+    daysByTripId.set(d.trip_id, list);
+  }
+
+  const itemRows = await db.queryAll<HomeScheduleItem>(
+    `SELECT i.id, i.trip_id, i.day_id, i.title, i.type, i.start_time, i.sort_order,
+            p.name as place_name
+     FROM itinerary_items i
+     LEFT JOIN saved_places p ON p.id = i.place_id
+     ORDER BY i.sort_order ASC`
+  );
+  const itemsByTripId = new Map<string, HomeScheduleItem[]>();
+  for (const it of itemRows) {
+    const list = itemsByTripId.get(it.trip_id) ?? [];
+    list.push({
+      id: it.id,
+      trip_id: it.trip_id,
+      day_id: it.day_id,
+      title: it.title,
+      type: it.type,
+      start_time: it.start_time ?? null,
+      sort_order: Number(it.sort_order ?? 0),
+      place_name: it.place_name ?? null,
+    });
+    itemsByTripId.set(it.trip_id, list);
+  }
+
   if (user.system_role === "admin") {
     const rows = await db.queryAll<
       Trip & { member_role: TripRole | null; joined_at: string | null }
@@ -95,6 +150,8 @@ export default async function HomePage() {
       joined_at: r.joined_at ?? r.created_at,
       pinned_at: pinnedByTripId.get(r.id) ?? null,
       members: membersByTripId.get(r.id) ?? [],
+      schedule_days: daysByTripId.get(r.id) ?? [],
+      schedule_items: itemsByTripId.get(r.id) ?? [],
       trip: {
         id: r.id,
         name: r.name,
@@ -126,6 +183,8 @@ export default async function HomePage() {
       joined_at: r.joined_at,
       pinned_at: pinnedByTripId.get(r.id) ?? null,
       members: membersByTripId.get(r.id) ?? [],
+      schedule_days: daysByTripId.get(r.id) ?? [],
+      schedule_items: itemsByTripId.get(r.id) ?? [],
       trip: {
         id: r.id,
         name: r.name,

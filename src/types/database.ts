@@ -99,6 +99,7 @@ export interface ItineraryItem {
   pre_book: boolean;
   status: ItemStatus;
   note: string | null;
+  thumbnail_attachment_id?: string | null;
   updated_by: string | null;
   created_at: string;
   updated_at: string;

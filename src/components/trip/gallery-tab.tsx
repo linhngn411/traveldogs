@@ -68,10 +68,6 @@ export function GalleryTab({
 
   const dayById = useMemo(() => new Map(days.map((d) => [d.id, d])), [days]);
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
-  const placeById = useMemo(
-    () => new Map(places.map((p) => [p.id, p])),
-    [places]
-  );
 
   // Chỉ lấy ảnh/video Gallery (không trộn hóa đơn chi tiêu)
   const galleryAttachments = useMemo(() => {
@@ -92,12 +88,20 @@ export function GalleryTab({
   }, [galleryAttachments]);
 
   const filteredList = useMemo(() => {
-    return galleryAttachments.filter((a) => {
+    const filtered = galleryAttachments.filter((a) => {
       if (mediaFilter === "video" && !isVideoMimeType(a.mime_type)) return false;
       if (mediaFilter === "image" && isVideoMimeType(a.mime_type)) return false;
       if (selectedItemId === "unassigned") return !a.itinerary_item_id;
       if (selectedItemId !== "all") return a.itinerary_item_id === selectedItemId;
       return true;
+    });
+    return [...filtered].sort((a, b) => {
+      const ta = new Date(a.created_at).getTime();
+      const tb = new Date(b.created_at).getTime();
+      if (Number.isNaN(ta) || Number.isNaN(tb)) {
+        return b.created_at.localeCompare(a.created_at);
+      }
+      return tb - ta;
     });
   }, [galleryAttachments, mediaFilter, selectedItemId]);
 
@@ -250,8 +254,6 @@ export function GalleryTab({
           attachments={filteredList}
           onSelect={setActiveLightboxId}
           showItemMeta
-          itemById={itemById}
-          placeById={placeById}
         />
       )}
 

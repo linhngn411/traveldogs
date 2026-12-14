@@ -8,6 +8,7 @@ import {
   Calendar as CalendarDays,
   Camera,
   Check,
+  ChevronLeft,
   Home,
   Images,
   Map as MapIcon,
@@ -46,6 +47,7 @@ import { Button } from "@/components/ui/button";
 import { VndInput } from "@/components/ui/vnd-input";
 import { TripIcon } from "@/components/ui/app-icons";
 import {
+  isCustomThumbnailUrl,
   resolveTripScene,
   setProjectBackdropScene,
 } from "@/components/pixel/lakeside-camp-scene";
@@ -75,13 +77,63 @@ export function TripWorkspace({
   initialData: TripWorkspaceData;
 }) {
   const [data, setData] = useState<TripWorkspaceData>(initialData);
-  const [activeTab, setActiveTab] = useState<MainTab>("itinerary");
+  const [navState, setNavState] = useState<{
+    tab: MainTab;
+    history: MainTab[];
+  }>({ tab: "itinerary", history: [] });
+  const activeTab = navState.tab;
+
+  const setActiveTab = useCallback(
+    (next: MainTab | ((prev: MainTab) => MainTab)) => {
+      setNavState((curr) => {
+        const resolved = typeof next === "function" ? next(curr.tab) : next;
+        if (resolved === curr.tab) return curr;
+        return {
+          tab: resolved,
+          history: [...curr.history.slice(-19), curr.tab],
+        };
+      });
+    },
+    []
+  );
+
+  const handleBackToPreviousTab = useCallback(() => {
+    setNavState((curr) => {
+      const nextHistory = [...curr.history];
+      let prevTab = nextHistory.pop();
+      while (prevTab && prevTab === curr.tab) {
+        prevTab = nextHistory.pop();
+      }
+      return {
+        tab: prevTab ?? "itinerary",
+        history: nextHistory,
+      };
+    });
+  }, []);
   const [isDesktop, setIsDesktop] = useState(false);
   const [mapMounted, setMapMounted] = useState(false);
   const [selectedDayId, setSelectedDayId] = useState<string>(
     initialData.days[0]?.id ?? ""
   );
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
+  const initialFocusAppliedRef = useRef<string | null>(null);
+
+  // Khi mở Dự án, tự động chọn đúng Ngày hôm nay & focus vào hoạt động đang diễn ra
+  useEffect(() => {
+    if (initialFocusAppliedRef.current === initialData.trip.id) return;
+    initialFocusAppliedRef.current = initialData.trip.id;
+
+    const ongoing = findOngoingItineraryItem(
+      initialData.days,
+      initialData.items
+    );
+    if (ongoing.day) {
+      setSelectedDayId(ongoing.day.id);
+    }
+    if (ongoing.item) {
+      setFocusedItemId(ongoing.item.id);
+    }
+  }, [initialData.trip.id, initialData.days, initialData.items]);
   const [focusPlaceRequest, setFocusPlaceRequest] =
     useState<PlaceFocusRequest | null>(null);
   const handlePlaceFocus = useCallback((request: PlaceFocusRequest) => {
@@ -130,13 +182,17 @@ export function TripWorkspace({
     }
   }, [activeTab]);
 
-  // Khi mở một Project (hoặc đổi tab mà chưa lưu xem trước), đồng bộ hình nền toàn trang theo đúng Thumbnail của Project đó
+  // Khi mở một Dự án, đồng bộ hình nền mờ toàn trang theo đúng Thumbnail của Dự án đó (cảnh Pixel hoặc ảnh upload riêng)
   useEffect(() => {
-    const scene = resolveTripScene(data.trip.thumbnail, data.trip.emoji);
-    setProjectBackdropScene(scene.id);
+    if (isCustomThumbnailUrl(data.trip.thumbnail)) {
+      setProjectBackdropScene(data.trip.thumbnail!.trim());
+    } else {
+      const scene = resolveTripScene(data.trip.thumbnail, data.trip.emoji);
+      setProjectBackdropScene(scene.id);
+    }
   }, [data.trip.thumbnail, data.trip.emoji, activeTab]);
 
-  // Khi rời Project quay về Trang chủ, trả lại hình nền mặc định toàn trang
+  // Khi rời Dự án quay về Trang chủ, trả lại hình nền mặc định toàn trang
   useEffect(() => {
     return () => {
       setProjectBackdropScene(null);
@@ -747,16 +803,28 @@ export function TripWorkspace({
       {/* Top Nav Bar — Rừng Thông Ven Hồ (#233D32) phong cách Pixel Art */}
       <header className="sticky top-0 z-30 border-b-[3px] border-[#162920] bg-[#233d32] text-[#f6f1e3] pt-safe">
         <div className="mx-auto flex h-[58px] lg:h-[64px] w-full items-center justify-between gap-2 px-2.5 lg:gap-3 lg:px-6">
-          {/* Trái: Nút Trang chủ (icon Ngôi nhà tránh nhầm với nút Back tab) + Tên chuyến đi */}
+          {/* Trái: Ở Lịch trình là nút Home về trang chủ; ở mọi tab khác là ChevronLeft quay lại trang trước */}
           <div className="flex items-center gap-2 lg:gap-2.5 min-w-0 flex-1 lg:flex-initial">
-            <Link
-              href="/"
-              aria-label="Về trang chủ danh sách Dự án"
-              title="Về trang chủ (Danh sách Dự án)"
-              className="flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition"
-            >
-              <Home className="h-4.5 w-4.5 lg:h-5 lg:w-5" />
-            </Link>
+            {activeTab === "itinerary" ? (
+              <Link
+                href="/"
+                aria-label="Về trang chủ danh sách Dự án"
+                title="Về trang chủ (Danh sách Dự án)"
+                className="flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition"
+              >
+                <Home className="h-4.5 w-4.5 lg:h-5 lg:w-5" />
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={handleBackToPreviousTab}
+                aria-label="Quay lại trang trước"
+                title="Quay lại trang trước"
+                className="flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-none border-2 border-[#162920] bg-[#182d24] text-[#f6f1e3] shadow-[inset_2px_2px_0_#2c4d3f,2px_2px_0_#162920] hover:bg-[#2c4d3f] active:translate-y-[1px] transition cursor-pointer"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+            )}
             <div className="min-w-0 flex-1 lg:flex-initial">
               <div className="flex items-center gap-1.5">
                 <TripIcon icon={data.trip.emoji} className="h-4 w-4 lg:h-5 lg:w-5 shrink-0 text-[#f2c068]" />

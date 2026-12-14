@@ -26,7 +26,7 @@ const DATA_DIR = path.resolve(
 );
 const DB_PATH = path.join(DATA_DIR, "traveldogs.sqlite");
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 const globalForDb = globalThis as typeof globalThis & {
   __traveldogsDb?: DbClient;
@@ -215,6 +215,7 @@ async function initSchema(db: DbClient, isLocal: boolean): Promise<void> {
       pre_book INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'done', 'skipped')),
       note TEXT,
+      thumbnail_attachment_id TEXT,
       updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -314,6 +315,15 @@ async function initSchema(db: DbClient, isLocal: boolean): Promise<void> {
   if (!expenseCols.some((c) => c.name === "payment_source")) {
     await db.execute(
       "ALTER TABLE expenses ADD COLUMN payment_source TEXT NOT NULL DEFAULT 'fund';"
+    );
+  }
+
+  const itemCols = await db.queryAll<{ name: string }>(
+    "PRAGMA table_info(itinerary_items)"
+  );
+  if (!itemCols.some((c) => c.name === "thumbnail_attachment_id")) {
+    await db.execute(
+      "ALTER TABLE itinerary_items ADD COLUMN thumbnail_attachment_id TEXT;"
     );
   }
 }
