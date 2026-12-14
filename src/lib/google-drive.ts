@@ -8,6 +8,14 @@
  * - GOOGLE_DRIVE_ROOT_FOLDER_ID (tùy chọn — nếu bỏ trống sẽ tự tạo thư mục "TravelDogs" trên Drive)
  */
 
+export type DriveUploadFolder = "gallery" | "billing";
+
+export function resolveUploadFolder(
+  kind?: "receipt" | "photo" | string | null
+): DriveUploadFolder {
+  return kind === "receipt" ? "billing" : "gallery";
+}
+
 interface CachedToken {
   accessToken: string;
   expiresAt: number;
@@ -17,6 +25,7 @@ const g = globalThis as unknown as {
   __tdDriveToken?: CachedToken;
   __tdDriveRootFolderId?: string;
   __tdDriveTripFolders?: Map<string, string>;
+  __tdDriveTripSubfolders?: Map<string, string>;
 };
 
 export function isGoogleDriveConfigured(): boolean {
@@ -142,28 +151,45 @@ async function ensureRootFolderId(accessToken: string): Promise<string> {
 
 export async function ensureTripDriveFolder(
   tripId: string,
-  tripName?: string | null
+  tripName?: string | null,
+  folder?: DriveUploadFolder
 ): Promise<string> {
   if (!g.__tdDriveTripFolders) {
     g.__tdDriveTripFolders = new Map();
   }
-  const cached = g.__tdDriveTripFolders.get(tripId);
-  if (cached) return cached;
+  if (!g.__tdDriveTripSubfolders) {
+    g.__tdDriveTripSubfolders = new Map();
+  }
+
+  if (folder) {
+    const subKey = `${tripId}:${folder}`;
+    const cachedSub = g.__tdDriveTripSubfolders.get(subKey);
+    if (cachedSub) return cachedSub;
+  }
 
   const accessToken = await getAccessToken();
-  const rootId = await ensureRootFolderId(accessToken);
+  let tripFolderId = g.__tdDriveTripFolders.get(tripId);
+  if (!tripFolderId) {
+    const rootId = await ensureRootFolderId(accessToken);
 
-  const cleanTripName = (tripName || "Du-an")
-    .replace(/[/\\:*?"<>|]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 50);
-  const shortId = tripId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8);
-  const folderName = `${cleanTripName} [${shortId}]`;
+    const cleanTripName = (tripName || "Du-an")
+      .replace(/[/\\:*?"<>|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 50);
+    const shortId = tripId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8);
+    const folderName = `${cleanTripName} [${shortId}]`;
 
-  const folderId = await findOrCreateFolder(accessToken, folderName, rootId);
-  g.__tdDriveTripFolders.set(tripId, folderId);
-  return folderId;
+    tripFolderId = await findOrCreateFolder(accessToken, folderName, rootId);
+    g.__tdDriveTripFolders.set(tripId, tripFolderId);
+  }
+
+  if (!folder) return tripFolderId;
+
+  const subKey = `${tripId}:${folder}`;
+  const subFolderId = await findOrCreateFolder(accessToken, folder, tripFolderId);
+  g.__tdDriveTripSubfolders.set(subKey, subFolderId);
+  return subFolderId;
 }
 
 /**
@@ -173,13 +199,18 @@ export async function ensureTripDriveFolder(
 export async function createDriveResumableSession(params: {
   tripId: string;
   tripName?: string | null;
+  folder?: DriveUploadFolder;
   fileName: string;
   mimeType: string;
   fileSize?: number;
   origin?: string | null;
 }): Promise<{ uploadUrl: string }> {
   const accessToken = await getAccessToken();
-  const folderId = await ensureTripDriveFolder(params.tripId, params.tripName);
+  const folderId = await ensureTripDriveFolder(
+    params.tripId,
+    params.tripName,
+    params.folder ?? "gallery"
+  );
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${accessToken}`,
@@ -229,12 +260,17 @@ export async function createDriveResumableSession(params: {
 export async function uploadBufferToDrive(params: {
   tripId: string;
   tripName?: string | null;
+  folder?: DriveUploadFolder;
   fileName: string;
   mimeType: string;
   buffer: Buffer;
 }): Promise<{ id: string }> {
   const accessToken = await getAccessToken();
-  const folderId = await ensureTripDriveFolder(params.tripId, params.tripName);
+  const folderId = await ensureTripDriveFolder(
+    params.tripId,
+    params.tripName,
+    params.folder ?? "gallery"
+  );
 
   const boundary = `td_boundary_${Date.now()}_${Math.random().toString(36).slice(2)}`;
   const metadataPart = JSON.stringify({

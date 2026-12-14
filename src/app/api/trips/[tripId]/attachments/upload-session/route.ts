@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import {
   createDriveResumableSession,
   isGoogleDriveConfigured,
+  resolveUploadFolder,
 } from "@/lib/google-drive";
 import { ALLOWED_MEDIA_MIME_TYPES } from "@/lib/media-url";
 
@@ -42,7 +43,7 @@ export async function POST(
     );
   }
 
-  const { fileName, fileSize } = parsed.data;
+  const { fileName, fileSize, kind } = parsed.data;
   const normalizedMime =
     parsed.data.mimeType.toLowerCase() === "image/jpg"
       ? "image/jpeg"
@@ -77,6 +78,7 @@ export async function POST(
       const { uploadUrl } = await createDriveResumableSession({
         tripId,
         tripName: trip?.name,
+        folder: resolveUploadFolder(kind),
         fileName,
         mimeType: normalizedMime,
         fileSize,

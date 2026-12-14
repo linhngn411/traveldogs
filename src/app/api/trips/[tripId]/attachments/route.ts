@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireTripRole } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { deleteAttachment, saveAttachment } from "@/lib/storage";
+import { resolveUploadFolder } from "@/lib/google-drive";
 import {
   ALLOWED_MEDIA_MIME_TYPES,
   getAttachmentMediaUrls,
@@ -129,6 +130,7 @@ export async function POST(
     storagePath = await saveAttachment(tripId, mimeType, buffer, {
       fileName: file.name,
       tripName: trip?.name,
+      folder: resolveUploadFolder(kind),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Không thể lưu tệp đính kèm";

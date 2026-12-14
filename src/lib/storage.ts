@@ -8,6 +8,7 @@ import {
   isGoogleDriveConfigured,
   readDriveFileBuffer,
   uploadBufferToDrive,
+  type DriveUploadFolder,
 } from "@/lib/google-drive";
 import { extractDriveFileId, makeDriveStoragePath } from "@/lib/media-url";
 
@@ -56,17 +57,23 @@ export async function saveAttachment(
   tripId: string,
   mimeType: string,
   buffer: Buffer,
-  options?: { fileName?: string | null; tripName?: string | null }
+  options?: {
+    fileName?: string | null;
+    tripName?: string | null;
+    folder?: DriveUploadFolder;
+  }
 ): Promise<string> {
   const ext = EXT_BY_MIME[mimeType] ?? "bin";
   const safeTripId = tripId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const folder: DriveUploadFolder = options?.folder === "billing" ? "billing" : "gallery";
   const fileName = options?.fileName?.trim() || `${crypto.randomUUID()}.${ext}`;
 
-  // Ưu tiên 1: Google Drive 2TB (OAuth 2.0)
+  // Ưu tiên 1: Google Drive 2TB (OAuth 2.0) — phân tách thư mục gallery / billing
   if (isGoogleDriveConfigured()) {
     const uploaded = await uploadBufferToDrive({
       tripId,
       tripName: options?.tripName,
+      folder,
       fileName,
       mimeType,
       buffer,
@@ -76,7 +83,7 @@ export async function saveAttachment(
 
   // Ưu tiên 2 (tương thích ngược): Vercel Blob nếu chưa cấu hình Drive
   if (hasVercelBlobToken()) {
-    const pathname = `traveldogs/${safeTripId}/${crypto.randomUUID()}.${ext}`;
+    const pathname = `traveldogs/${safeTripId}/${folder}/${crypto.randomUUID()}.${ext}`;
     const preferredAccess = getPreferredBlobAccess();
     const fallbackAccess = preferredAccess === "private" ? "public" : "private";
 
@@ -108,14 +115,14 @@ export async function saveAttachment(
     );
   }
 
-  const tripDir = path.join(UPLOADS_ROOT(), safeTripId);
+  const tripDir = path.join(UPLOADS_ROOT(), safeTripId, folder);
   fs.mkdirSync(tripDir, { recursive: true });
 
   const localFileName = `${crypto.randomUUID()}.${ext}`;
   const fullPath = path.join(tripDir, localFileName);
   fs.writeFileSync(fullPath, buffer);
 
-  return `${safeTripId}/${localFileName}`;
+  return `${safeTripId}/${folder}/${localFileName}`;
 }
 
 async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
