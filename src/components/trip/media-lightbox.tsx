@@ -41,6 +41,7 @@ import type {
 import { cn, formatTime24 } from "@/lib/utils";
 import { formatFileSize, getAttachmentMediaUrls } from "@/lib/media-url";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { PixelSelect } from "@/components/ui/pixel-select";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
@@ -101,6 +102,7 @@ export function MediaLightbox({
   const [savingMeta, setSavingMeta] = useState(false);
   const [settingThumbnail, setSettingThumbnail] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const addFileInputRef = useRef<HTMLInputElement | null>(null);
   const thumbStripRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -236,7 +238,7 @@ export function MediaLightbox({
   useEffect(() => {
     if (!activeAttachment) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (editingMeta) return;
+      if (editingMeta || confirmDeleteOpen) return;
       if (e.key === "Escape") {
         if (showInfo) setShowInfo(false);
         else onChangeActiveId(null);
@@ -263,6 +265,7 @@ export function MediaLightbox({
     activeIndex,
     attachments,
     editingMeta,
+    confirmDeleteOpen,
     showInfo,
     onChangeActiveId,
     applyZoom,
@@ -359,9 +362,13 @@ export function MediaLightbox({
     }
   }
 
-  async function handleDelete() {
+  function handleDelete() {
     if (!activeAttachment) return;
-    if (!confirm("Xóa ảnh/video này khỏi Dự án và Google Drive?")) return;
+    setConfirmDeleteOpen(true);
+  }
+
+  async function executeDelete() {
+    if (!activeAttachment) return;
     setDeletingId(activeAttachment.id);
     try {
       const res = await fetch(
@@ -874,13 +881,15 @@ export function MediaLightbox({
             ) : media.isVideo ? (
               media.isDrive && media.embedUrl ? (
                 <div className="flex h-full w-full max-w-4xl flex-col items-center justify-center gap-2">
-                  <iframe
-                    src={media.embedUrl}
-                    title={activeAttachment.caption || "Video kỷ niệm"}
-                    allow="autoplay; fullscreen"
-                    allowFullScreen
-                    className="h-[min(64vh,520px)] w-full border border-white/25 bg-black"
-                  />
+                  <div className="relative h-[min(64vh,520px)] w-full overflow-hidden border border-white/25 bg-black">
+                    <iframe
+                      src={media.embedUrl}
+                      title={activeAttachment.caption || "Video kỷ niệm"}
+                      allow="autoplay; fullscreen"
+                      allowFullScreen
+                      className="h-[138.89%] w-[138.89%] origin-top-left scale-[0.72] border-0 bg-black sm:h-full sm:w-full sm:scale-100"
+                    />
+                  </div>
                   <p className="text-center text-[11px] text-white/80 [text-shadow:0_1px_2px_rgba(0,0,0,0.8)]">
                     Nếu video mới tải lên chưa phát được ngay, Google Drive đang xử lý — thử lại sau ít phút.
                   </p>
@@ -1217,6 +1226,20 @@ export function MediaLightbox({
             </div>
           );
         })()}
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title={media.isVideo ? "Xác nhận xóa video?" : "Xác nhận xóa ảnh?"}
+        description={`Xóa vĩnh viễn ${
+          activeAttachment.caption
+            ? `"${activeAttachment.caption}"`
+            : media.isVideo
+              ? "video này"
+              : "ảnh này"
+        } khỏi Dự án và Google Drive?\nThao tác này không thể hoàn tác.`}
+        confirmLabel={media.isVideo ? "Xóa video" : "Xóa ảnh"}
+        onConfirm={executeDelete}
+      />
     </div>
   );
 }
