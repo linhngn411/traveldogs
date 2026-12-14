@@ -44,6 +44,7 @@ import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { PixelSelect } from "@/components/ui/pixel-select";
 import { showAchievementToast } from "@/components/ui/minecraft-toaster";
+import { PixelMediaImage } from "@/components/trip/pixel-media-image";
 
 export interface MediaLightboxProps {
   tripId: string;
@@ -100,7 +101,6 @@ export function MediaLightbox({
   const [savingMeta, setSavingMeta] = useState(false);
   const [settingThumbnail, setSettingThumbnail] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({});
   const addFileInputRef = useRef<HTMLInputElement | null>(null);
   const thumbStripRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -1163,7 +1163,6 @@ export function MediaLightbox({
                 >
                   {attachments.map((att, idx) => {
                     const itemMedia = getAttachmentMediaUrls(att);
-                    const isBroken = brokenThumbs[att.id];
                     const proximity = Math.max(
                       0,
                       1 - Math.abs(idx - virtualIndex)
@@ -1192,41 +1191,22 @@ export function MediaLightbox({
                             : "border border-white/30 hover:opacity-95"
                         )}
                       >
-                        {itemMedia.thumbUrl && !isBroken ? (
-                          <img
-                            src={itemMedia.thumbUrl}
-                            alt={att.caption || `Ảnh ${idx + 1}`}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setBrokenThumbs((prev) => ({
-                                ...prev,
-                                [att.id]: true,
-                              }))
-                            }
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-black/40 text-white">
-                            <Video className="h-4 w-4" />
-                          </div>
-                        )}
+                        <PixelMediaImage
+                          compact
+                          src={itemMedia.thumbUrl}
+                          alt={att.caption || `Ảnh ${idx + 1}`}
+                          uploadStatus={att.upload_status}
+                          uploadProgress={att.upload_progress}
+                          fallback={
+                            <div className="flex h-full w-full items-center justify-center bg-black/40 text-white">
+                              <Video className="h-4 w-4" />
+                            </div>
+                          }
+                        />
 
                         {itemMedia.isVideo && !att.upload_status && (
                           <span className="absolute inset-0 flex items-center justify-center bg-black/35">
                             <Play className="h-3.5 w-3.5 text-white" />
-                          </span>
-                        )}
-
-                        {att.upload_status && att.upload_status !== "error" && (
-                          <span className="absolute inset-0 flex items-center justify-center bg-black/60">
-                            <Loader2 className="h-4 w-4 animate-spin text-[#f2c068]" />
-                          </span>
-                        )}
-
-                        {att.upload_status === "error" && (
-                          <span className="absolute inset-0 flex items-center justify-center bg-[#b44c43]/80">
-                            <AlertTriangle className="h-4 w-4 text-white" />
                           </span>
                         )}
                       </button>
