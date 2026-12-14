@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import imageCompression from "browser-image-compression";
+import type { UploadJobInput } from "@/components/trip/upload-queue";
 import {
   ArrowRight,
   Calendar,
@@ -65,8 +65,11 @@ interface ExpensesTabProps {
   places: SavedPlace[];
   expenses: Expense[];
   fundContributions: FundContribution[];
+  attachmentsCount?: number;
+  pendingReceipts?: Attachment[];
   onRefresh: () => Promise<void>;
   onOpenAddExpense: () => void;
+  onEnqueueUpload?: (jobs: UploadJobInput[]) => void;
 }
 
 const FUND_QUICK_AMOUNTS = [500_000, 1_000_000, 1_500_000, 2_000_000];
@@ -113,8 +116,11 @@ export function ExpensesTab({
   places,
   expenses,
   fundContributions,
+  attachmentsCount = 0,
+  pendingReceipts = [],
   onRefresh,
   onOpenAddExpense,
+  onEnqueueUpload,
 }: ExpensesTabProps) {
   const [subTab, setSubTab] = useState<"list" | "fund" | "receipts">("list");
   const [itemFilter, setItemFilter] = useState<string>("all");
@@ -176,7 +182,16 @@ export function ExpensesTab({
   useEffect(() => {
     void fetchSignedAttachments();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, expenses.length]);
+  }, [tripId, expenses.length, attachmentsCount]);
+
+  const receiptAttachments = useMemo<SignedAttachment[]>(() => {
+    const pendingMapped: SignedAttachment[] = pendingReceipts.map((att) => ({
+      ...att,
+      signed_url: att.local_preview_url ?? null,
+    }));
+    const saved = signedAttachments.filter((a) => a.kind === "receipt");
+    return [...pendingMapped, ...saved];
+  }, [pendingReceipts, signedAttachments]);
 
   const fundSummary = useMemo(
     () =>
@@ -369,25 +384,27 @@ export function ExpensesTab({
     expenseId: string | null,
     kind: "receipt" | "photo" = "receipt"
   ) {
+    // Ưu tiên đẩy vào hàng đợi tải nền (không nén ảnh, lưu bản gốc lên Google Drive)
+    if (onEnqueueUpload) {
+      const targetExpense = expenseId
+        ? expenses.find((e) => e.id === expenseId)
+        : null;
+      onEnqueueUpload([
+        {
+          file,
+          kind,
+          expenseId,
+          caption: targetExpense?.title ?? null,
+          targetLabel: targetExpense ? `Hóa đơn: ${targetExpense.title}` : "Kho hóa đơn",
+        },
+      ]);
+      return;
+    }
+
     try {
       setUploadingReceipt(true);
-      let fileToUpload: File = file;
-
-      if (file.type.startsWith("image/")) {
-        toast.info("Đang nén ảnh hóa đơn để tiết kiệm dung lượng...");
-        const compressed = await imageCompression(file, {
-          maxSizeMB: 0.35,
-          maxWidthOrHeight: 1600,
-          useWebWorker: true,
-          fileType: "image/webp",
-        });
-        fileToUpload = new File([compressed], "receipt.webp", {
-          type: "image/webp",
-        });
-      }
-
       const formData = new FormData();
-      formData.append("file", fileToUpload);
+      formData.append("file", file);
       if (expenseId) formData.append("expense_id", expenseId);
       formData.append("kind", kind);
 
@@ -401,10 +418,10 @@ export function ExpensesTab({
         return;
       }
 
-      toast.success("Đã lưu hóa đơn bảo mật!");
+      toast.success("Đã lưu hóa đơn gốc!");
       await Promise.all([fetchSignedAttachments(), onRefresh()]);
     } catch {
-      toast.error("Không thể xử lý ảnh này");
+      toast.error("Không thể xử lý tệp này");
     } finally {
       setUploadingReceipt(false);
     }
@@ -797,18 +814,17 @@ export function ExpensesTab({
                 </div>
               )}
 
-              {loadingAttachments && signedAttachments.length === 0 ? (
+              {loadingAttachments && receiptAttachments.length === 0 ? (
                 <div className="flex justify-center py-10">
                   <Loader2 className="h-6 w-6 animate-spin text-bamboo-600" />
                 </div>
-              ) : signedAttachments.length === 0 ? (
+              ) : receiptAttachments.length === 0 ? (
                 <div className="pixel-panel p-8 text-center text-xs text-bamboo-600">
-                  Chưa có hóa đơn hay hình ảnh nào. Mọi tệp đều lưu trong kho riêng tư
-                  (Private Bucket), chỉ thành viên chuyến đi mới xem được.
+                  Chưa có hóa đơn nào. Hóa đơn gốc sẽ được tải ngầm và lưu trữ an toàn trên Google Drive của Dự án.
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                  {signedAttachments.map((att) => (
+                  {receiptAttachments.map((att) => (
                     <div
                       key={att.id}
                       className="pixel-panel-sm group relative overflow-hidden"
@@ -816,14 +832,24 @@ export function ExpensesTab({
                       {att.signed_url && att.mime_type?.startsWith("image/") ? (
                         <button
                           type="button"
-                          onClick={() => setLightboxUrl(att.signed_url)}
-                          className="block aspect-square w-full overflow-hidden cursor-pointer"
+                          onClick={() =>
+                            !att.upload_status && setLightboxUrl(att.signed_url)
+                          }
+                          className="relative block aspect-square w-full overflow-hidden cursor-pointer"
                         >
                           <img
                             src={att.signed_url}
                             alt={att.caption ?? "Hóa đơn"}
+                            referrerPolicy="no-referrer"
                             className="h-full w-full object-cover group-hover:scale-105 transition"
                           />
+                          {att.upload_status && (
+                            <span className="absolute inset-0 flex items-center justify-center bg-[#141a17]/65 text-[11px] font-extrabold text-[#f2c068] tabular-nums">
+                              {att.upload_status === "error"
+                                ? "Lỗi tải"
+                                : `Đang tải ${att.upload_progress ?? 0}%`}
+                            </span>
+                          )}
                         </button>
                       ) : (
                         <a
@@ -1451,6 +1477,7 @@ export function ExpensesTab({
                         <img
                           src={att.signed_url}
                           alt="Hóa đơn"
+                          referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
                         />
                       </button>
@@ -1512,6 +1539,7 @@ export function ExpensesTab({
           <img
             src={lightboxUrl}
             alt="Hóa đơn phóng lớn"
+            referrerPolicy="no-referrer"
             className="max-h-[88dvh] max-w-full object-contain"
             onClick={(e) => e.stopPropagation()}
           />

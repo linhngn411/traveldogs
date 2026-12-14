@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -36,6 +36,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -58,6 +59,7 @@ import type {
   ItineraryItem,
   SavedPlace,
   TripDay,
+  TripMember,
 } from "@/types/database";
 import {
   CATEGORY_META,
@@ -72,6 +74,10 @@ import { Time24Input } from "@/components/ui/time-24-input";
 import { Button } from "@/components/ui/button";
 import { CategoryIcon } from "@/components/ui/app-icons";
 import { VndInput } from "@/components/ui/vnd-input";
+import { MediaLightbox } from "@/components/trip/media-lightbox";
+import { ActivityMosaicOverlay } from "@/components/trip/media-mosaic-grid";
+import { MediaUploadSheet } from "@/components/trip/media-upload-sheet";
+import type { UploadJobInput } from "@/components/trip/upload-queue";
 import type { RouteStop } from "@/lib/route-optimizer";
 import {
   describeWmoWeatherCode,
@@ -90,6 +96,7 @@ interface ItineraryTabProps {
   places: SavedPlace[];
   expenses: Expense[];
   attachments: Attachment[];
+  members: TripMember[];
   selectedDayId: string;
   focusedItemId?: string | null;
   tripRouteStops: RouteStop[];
@@ -103,6 +110,11 @@ interface ItineraryTabProps {
   onOpenRoute: (stops: RouteStop[], day?: TripDay) => void;
   onOpenAddItem: (dayId: string) => void;
   onAddExpenseForItem: (item: ItineraryItem) => void;
+  onOpenGalleryForItem?: (itemId: string) => void;
+  onQuickUploadForItem?: (item: ItineraryItem, files: File[]) => void;
+  onEnqueueUpload?: (jobs: UploadJobInput[]) => void;
+  onRetryUpload?: (id: string) => void;
+  onCancelUpload?: (id: string) => void;
 }
 
 function WeatherPixelIcon({
@@ -150,6 +162,7 @@ interface ItineraryCardProps {
   place?: SavedPlace;
   actualSpentVnd: number;
   attachmentCount: number;
+  hasUploadingMedia?: boolean;
   hourlyWeather?: HourlyWeatherPoint | null;
   canEdit: boolean;
   isEditMode: boolean;
@@ -158,6 +171,8 @@ interface ItineraryCardProps {
   onOpenDetail: () => void;
   onDeleteRequest: () => void;
   onAddExpense: () => void;
+  onOpenGallery?: () => void;
+  onQuickUploadMedia?: () => void;
   onOpenMap: (itemId: string, placeId: string) => void;
 }
 
@@ -166,6 +181,7 @@ function ItineraryTimelineCard({
   place,
   actualSpentVnd,
   attachmentCount,
+  hasUploadingMedia = false,
   hourlyWeather,
   canEdit,
   isEditMode,
@@ -174,6 +190,8 @@ function ItineraryTimelineCard({
   onOpenDetail,
   onDeleteRequest,
   onAddExpense,
+  onOpenGallery,
+  onQuickUploadMedia,
   onOpenMap,
   isDragging = false,
   dragHandle,
@@ -353,19 +371,56 @@ function ItineraryTimelineCard({
                 )}
               </div>
 
-              {!isEditMode && canEdit && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onAddExpense();
-                  }}
-                  title="Ghi chi phí & Bill cho hoạt động này"
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-none border-2 border-[#2e5b45] bg-[#e7f1ea] px-3 text-xs font-extrabold text-[#1f4232] shadow-[2px_2px_0_#162920] hover:bg-[#d6e8dc] active:translate-y-[1px] transition cursor-pointer"
-                >
-                  <Receipt className="h-4 w-4 shrink-0" />
-                  <span>Chi phí</span>
-                </button>
+              {!isEditMode && (canEdit || attachmentCount > 0) && (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {attachmentCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenGallery?.();
+                      }}
+                      title={`Xem ${attachmentCount} ảnh/video của hoạt động này`}
+                      className="inline-flex h-9 shrink-0 items-center gap-1 rounded-none border-2 border-[#2f5d73] bg-[#e5f0f4] px-2.5 text-xs font-extrabold text-[#1e4354] shadow-[2px_2px_0_#162920] hover:bg-[#d4e7ee] active:translate-y-[1px] transition cursor-pointer tabular-nums"
+                    >
+                      <Camera className="h-4 w-4 shrink-0" />
+                      <span>{attachmentCount}</span>
+                      {hasUploadingMedia && (
+                        <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#b94e2a]" />
+                      )}
+                    </button>
+                  ) : (
+                    canEdit && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onQuickUploadMedia?.();
+                        }}
+                        title="Thêm nhanh ảnh / video cho hoạt động này"
+                        aria-label="Thêm ảnh hoặc video cho hoạt động này"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-none border-2 border-[#2f5d73] bg-[#e5f0f4] text-[#1e4354] shadow-[2px_2px_0_#162920] hover:bg-[#d4e7ee] active:translate-y-[1px] transition cursor-pointer"
+                      >
+                        <Camera className="h-4 w-4 shrink-0" />
+                      </button>
+                    )
+                  )}
+
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddExpense();
+                      }}
+                      title="Ghi chi phí & Bill cho hoạt động này"
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-none border-2 border-[#2e5b45] bg-[#e7f1ea] px-3 text-xs font-extrabold text-[#1f4232] shadow-[2px_2px_0_#162920] hover:bg-[#d6e8dc] active:translate-y-[1px] transition cursor-pointer"
+                    >
+                      <Receipt className="h-4 w-4 shrink-0" />
+                      <span>Chi phí</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -538,6 +593,7 @@ export function ItineraryTab({
   places,
   expenses,
   attachments,
+  members,
   selectedDayId,
   focusedItemId,
   tripRouteStops,
@@ -548,7 +604,19 @@ export function ItineraryTab({
   onOpenRoute,
   onOpenAddItem,
   onAddExpenseForItem,
+  onOpenGalleryForItem,
+  onQuickUploadForItem,
+  onEnqueueUpload,
+  onRetryUpload,
+  onCancelUpload,
 }: ItineraryTabProps) {
+  const quickMediaInputRef = useRef<HTMLInputElement | null>(null);
+  const quickMediaItemRef = useRef<ItineraryItem | null>(null);
+  const [mosaicItemId, setMosaicItemId] = useState<string | null>(null);
+  const [lightboxActiveId, setLightboxActiveId] = useState<string | null>(null);
+  const [uploadSheetItem, setUploadSheetItem] = useState<ItineraryItem | null>(
+    null
+  );
   const [viewMode, setViewMode] = useState<"day" | "all">("day");
   const [isEditMode, setIsEditMode] = useState(false);
   const [weatherData, setWeatherData] = useState<WeatherApiResponse | null>(null);
@@ -604,14 +672,54 @@ export function ItineraryTab({
     return map;
   }, [expenses]);
 
-  const attachCountByItemId = useMemo(() => {
-    const map = new Map<string, number>();
+  const galleryAttachmentsByItemId = useMemo(() => {
+    const map = new Map<string, Attachment[]>();
     for (const a of attachments) {
-      if (!a.itinerary_item_id) continue;
-      map.set(a.itinerary_item_id, (map.get(a.itinerary_item_id) ?? 0) + 1);
+      if (!a.itinerary_item_id || a.kind === "receipt") continue;
+      const list = map.get(a.itinerary_item_id) ?? [];
+      list.push(a);
+      map.set(a.itinerary_item_id, list);
     }
     return map;
   }, [attachments]);
+
+  const attachCountByItemId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [itemId, list] of galleryAttachmentsByItemId.entries()) {
+      map.set(itemId, list.length);
+    }
+    return map;
+  }, [galleryAttachmentsByItemId]);
+
+  function openItemMosaic(itemId: string) {
+    const list = galleryAttachmentsByItemId.get(itemId) ?? [];
+    if (list.length > 0) {
+      setMosaicItemId(itemId);
+      return;
+    }
+    onOpenGalleryForItem?.(itemId);
+  }
+
+  const mosaicItem = useMemo(
+    () => (mosaicItemId ? items.find((i) => i.id === mosaicItemId) ?? null : null),
+    [items, mosaicItemId]
+  );
+
+  const mosaicDay = useMemo(
+    () => (mosaicItem ? days.find((d) => d.id === mosaicItem.day_id) ?? null : null),
+    [days, mosaicItem]
+  );
+
+  const mosaicPlace = useMemo(
+    () =>
+      mosaicItem?.place_id ? placeById.get(mosaicItem.place_id) ?? null : null,
+    [placeById, mosaicItem]
+  );
+
+  const mosaicAttachments = useMemo(
+    () => (mosaicItemId ? galleryAttachmentsByItemId.get(mosaicItemId) ?? [] : []),
+    [galleryAttachmentsByItemId, mosaicItemId]
+  );
 
   const itemsByDayId = useMemo(() => {
     const map = new Map<string, ItineraryItem[]>();
@@ -994,6 +1102,21 @@ export function ItineraryTab({
 
   return (
     <div className="pb-28 lg:pb-10">
+      <input
+        ref={quickMediaInputRef}
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          const files = e.target.files ? Array.from(e.target.files) : [];
+          const targetItem = quickMediaItemRef.current;
+          if (files.length > 0 && targetItem) {
+            onQuickUploadForItem?.(targetItem, files);
+          }
+          e.target.value = "";
+        }}
+      />
       {/* Header Sticky 2 hàng gọn gàng: Hàng 1 lướt chọn ngày — Hàng 2 thanh công cụ cố định luôn thấy */}
       <div className="sticky top-[57px] lg:top-0 z-20 border-b-[3px] border-[#241d18] bg-[#e7decb]/95">
         {/* HÀNG 1: Nút ghim Tổng + Dải chọn ngày cuộn ngang mượt */}
@@ -1355,6 +1478,9 @@ export function ItineraryTab({
                             }
                             actualSpentVnd={spentByItemId.get(item.id) ?? 0}
                             attachmentCount={attachCountByItemId.get(item.id) ?? 0}
+                        hasUploadingMedia={(galleryAttachmentsByItemId.get(item.id) ?? []).some(
+                          (a) => Boolean(a.upload_status && a.upload_status !== "error")
+                        )}
                             hourlyWeather={pickHourlyWeatherForTime(
                               dayWeather,
                               item.start_time
@@ -1373,6 +1499,15 @@ export function ItineraryTab({
                               })
                             }
                             onAddExpense={() => onAddExpenseForItem(item)}
+                            onOpenGallery={() => openItemMosaic(item.id)}
+                            onQuickUploadMedia={() => {
+                              if (onEnqueueUpload) {
+                                setUploadSheetItem(item);
+                              } else {
+                                quickMediaItemRef.current = item;
+                                quickMediaInputRef.current?.click();
+                              }
+                            }}
                             onOpenMap={onOpenPlaceOnMap}
                           />
                         ))}
@@ -1425,6 +1560,9 @@ export function ItineraryTab({
                         place={item.place_id ? placeById.get(item.place_id) : undefined}
                         actualSpentVnd={spentByItemId.get(item.id) ?? 0}
                         attachmentCount={attachCountByItemId.get(item.id) ?? 0}
+                        hasUploadingMedia={(galleryAttachmentsByItemId.get(item.id) ?? []).some(
+                          (a) => Boolean(a.upload_status && a.upload_status !== "error")
+                        )}
                         hourlyWeather={pickHourlyWeatherForTime(
                           activeDayWeather,
                           item.start_time
@@ -1443,6 +1581,15 @@ export function ItineraryTab({
                           })
                         }
                         onAddExpense={() => onAddExpenseForItem(item)}
+                        onOpenGallery={() => openItemMosaic(item.id)}
+                        onQuickUploadMedia={() => {
+                          if (onEnqueueUpload) {
+                            setUploadSheetItem(item);
+                          } else {
+                            quickMediaItemRef.current = item;
+                            quickMediaInputRef.current?.click();
+                          }
+                        }}
                         onOpenMap={onOpenPlaceOnMap}
                       />
                     ))}
@@ -1986,6 +2133,63 @@ export function ItineraryTab({
         description={confirmState?.description ?? ""}
         confirmLabel={confirmState?.confirmLabel}
         onConfirm={() => confirmState?.onConfirm()}
+      />
+
+      {/* Lớp danh sách ảnh/video dạng Mosaic của hoạt động vừa bấm */}
+      <ActivityMosaicOverlay
+        open={Boolean(mosaicItem)}
+        title={mosaicItem?.title ?? ""}
+        dayLabel={mosaicDay?.label ?? null}
+        placeName={mosaicPlace?.name ?? null}
+        attachments={mosaicAttachments}
+        canEdit={canEdit}
+        onSelectAttachment={(attId) => setLightboxActiveId(attId)}
+        onOpenAddMedia={
+          mosaicItem && onEnqueueUpload
+            ? () => setUploadSheetItem(mosaicItem)
+            : undefined
+        }
+        onClose={() => {
+          setLightboxActiveId(null);
+          setMosaicItemId(null);
+        }}
+      />
+
+      {/* Form chụp ảnh / chọn ảnh cho hoạt động */}
+      {onEnqueueUpload && (
+        <MediaUploadSheet
+          open={Boolean(uploadSheetItem)}
+          onOpenChange={(open) => {
+            if (!open) setUploadSheetItem(null);
+          }}
+          days={days}
+          items={items}
+          defaultDayId={uploadSheetItem?.day_id ?? ""}
+          defaultItemId={uploadSheetItem?.id ?? ""}
+          onEnqueueUpload={onEnqueueUpload}
+        />
+      )}
+
+      {/* Trình xem ảnh / video phóng lớn (mở trên lớp Mosaic, đóng lại quay về Mosaic) */}
+      <MediaLightbox
+        tripId={tripId}
+        attachments={mosaicAttachments}
+        activeId={lightboxActiveId}
+        onChangeActiveId={setLightboxActiveId}
+        canEdit={canEdit}
+        days={days}
+        items={items}
+        places={places}
+        members={members}
+        contextTitle={mosaicItem?.title ?? null}
+        onQuickAddFiles={
+          mosaicItem && onQuickUploadForItem
+            ? (files) => onQuickUploadForItem(mosaicItem, files)
+            : undefined
+        }
+        onRetryUpload={onRetryUpload}
+        onCancelUpload={onCancelUpload}
+        onRefresh={onRefresh}
       />
     </div>
   );
